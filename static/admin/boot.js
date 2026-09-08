@@ -20,7 +20,7 @@
     if (!app) return;
     app.innerHTML = [
       '<main class="boot-screen boot-failure" role="alert">',
-      '  <div class="brand-mark" aria-hidden="true">辰</div>',
+      '  <img class="brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" aria-hidden="true">',
       "  <h1>管理后台未能启动</h1>",
       "  <p>资源可能仍在更新或被浏览器缓存，请重新加载页面。</p>",
       '  <button type="button" class="button button-primary" data-boot-reload>重新加载</button>',

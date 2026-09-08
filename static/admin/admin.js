@@ -3,11 +3,12 @@ import {
   ApiError,
   clearCsrfToken,
   setUnauthorizedHandler,
-} from "./api.js?v=20260801-console-5";
-import { escapeHtml, icon } from "./ui.js?v=20260801-console-5";
+} from "./api.js?v=20260907-admin-1";
+import { escapeHtml, icon } from "./ui.js?v=20260907-admin-1";
 
-const ASSET_VERSION = "20260801-console-5";
+const ASSET_VERSION = "20260907-admin-1";
 const ASSET_VERSION_TIMEOUT_MS = 10_000;
+const ASSET_VERSION_CACHE_MS = 5 * 60 * 1000;
 const app = document.querySelector("#app");
 const confirmDialog = document.querySelector("#globalConfirmDialog");
 const toastRegion = document.querySelector("#toastRegion");
@@ -18,7 +19,7 @@ const routes = [
     section: "dashboard",
     title: "仪表盘",
     description: "博客运营概览",
-    load: () => import("./pages/dashboard.js?v=20260801-console-5")
+    load: () => import("./pages/dashboard.js?v=20260907-admin-1")
       .then((module) => module.renderDashboard),
   },
   {
@@ -26,7 +27,7 @@ const routes = [
     section: "articles",
     title: "文章管理",
     description: "管理全部内容与发布状态",
-    load: () => import("./pages/articles.js?v=20260801-console-5")
+    load: () => import("./pages/articles.js?v=20260907-admin-1")
       .then((module) => module.renderArticles),
   },
   {
@@ -34,7 +35,7 @@ const routes = [
     section: "articles",
     title: "新建文章",
     description: "撰写并发布新的博客内容",
-    load: () => import("./pages/editor.js?v=20260801-console-5")
+    load: () => import("./pages/editor.js?v=20260907-admin-1")
       .then((module) => module.renderEditor),
   },
   {
@@ -42,7 +43,7 @@ const routes = [
     section: "articles",
     title: "编辑文章",
     description: "修改文章内容与发布状态",
-    load: () => import("./pages/editor.js?v=20260801-console-5")
+    load: () => import("./pages/editor.js?v=20260907-admin-1")
       .then((module) => module.renderEditor),
   },
   {
@@ -50,7 +51,7 @@ const routes = [
     section: "categories",
     title: "分类管理",
     description: "维护分类并调整前台展示顺序",
-    load: () => import("./pages/categories.js?v=20260801-console-5")
+    load: () => import("./pages/categories.js?v=20260907-admin-1")
       .then((module) => module.renderCategories),
   },
   {
@@ -58,7 +59,7 @@ const routes = [
     section: "todos",
     title: "每日 Todo",
     description: "规划今日事项并回顾每日完成情况",
-    load: () => import("./pages/todos.js?v=20260801-console-5")
+    load: () => import("./pages/todos.js?v=20260907-admin-1")
       .then((module) => module.renderTodos),
   },
   {
@@ -66,9 +67,18 @@ const routes = [
     section: "analytics",
     title: "数据统计",
     description: "查看网站访问与内容表现",
-    load: () => import("./pages/analytics.js?v=20260801-console-5")
+    load: () => import("./pages/analytics.js?v=20260907-admin-1")
       .then((module) => module.renderAnalytics),
   },
+];
+
+const commandDestinations = [
+  { label: "新建文章", description: "打开 Markdown 编辑器", href: "/admin/articles/new/", icon: "plus", keywords: "new write create 写作 创建" },
+  { label: "文章管理", description: "搜索、筛选和管理全部内容", href: "/admin/articles/", icon: "articles", keywords: "posts content drafts 文章 草稿" },
+  { label: "分类管理", description: "维护分类与前台顺序", href: "/admin/categories/", icon: "categories", keywords: "categories tags 分类" },
+  { label: "每日 Todo", description: "安排今日任务与重复计划", href: "/admin/todos/", icon: "todos", keywords: "todo tasks 任务 计划" },
+  { label: "数据统计", description: "查看访问趋势与热门内容", href: "/admin/analytics/", icon: "analytics", keywords: "analytics stats pv uv 数据 统计" },
+  { label: "仪表盘", description: "返回博客运营概览", href: "/admin/", icon: "dashboard", keywords: "dashboard home overview 首页 概览" },
 ];
 
 let sessionInfo = null;
@@ -77,6 +87,11 @@ let pageCleanup = null;
 let leaveGuard = null;
 let currentLocation = `${window.location.pathname}${window.location.search}`;
 let assetVersionCheckPromise = null;
+let assetVersionVerifiedAt = 0;
+let commandPosts = null;
+let commandLoadPromise = null;
+let commandLoadError = "";
+let commandActiveIndex = 0;
 const routeModuleCache = new Map();
 
 function markBootComplete() {
@@ -107,7 +122,7 @@ function renderLogin(message = "") {
     <main class="login-screen">
       <section class="login-intro" aria-label="博客管理后台介绍">
         <a class="login-brand" href="/" target="_blank" rel="noopener noreferrer">
-          <span class="brand-mark">辰</span>
+          <img class="brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" aria-hidden="true" />
           <span>
             <strong>阿辰的博客</strong>
             <small>内容管理后台</small>
@@ -121,9 +136,9 @@ function renderLogin(message = "") {
         <p class="login-copyright">仅限授权管理员访问</p>
       </section>
       <section class="login-panel">
-        <form id="loginForm" class="login-card" autocomplete="off">
+        <form id="loginForm" class="login-card">
           <div class="login-card-head">
-            <span class="mobile-brand brand-mark">辰</span>
+            <img class="mobile-brand brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" aria-hidden="true" />
             <p class="eyebrow">WELCOME BACK</p>
             <h2>登录管理后台</h2>
             <p>请输入你的管理员账号和密码。</p>
@@ -133,11 +148,11 @@ function renderLogin(message = "") {
           </div>
           <label class="field">
             <span class="field-label">用户名</span>
-            <input name="username" type="text" autocomplete="off" required autofocus />
+            <input name="username" type="text" autocomplete="username" required autofocus />
           </label>
           <label class="field">
             <span class="field-label">密码</span>
-            <input name="password" type="password" autocomplete="off" required />
+            <input name="password" type="password" autocomplete="current-password" required />
           </label>
           <button class="button button-primary button-lg button-block" type="submit">
             <span>登录</span>
@@ -186,10 +201,10 @@ function renderShell() {
   app.innerHTML = `
     <div class="admin-shell">
       <div class="mobile-overlay" data-close-nav></div>
-      <aside class="sidebar" aria-label="管理后台导航">
+      <aside id="adminSidebar" class="sidebar" aria-label="管理后台导航">
         <div class="sidebar-head">
           <a class="sidebar-brand" href="/admin/" data-route>
-            <span class="brand-mark">辰</span>
+            <img class="brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" aria-hidden="true" />
             <span>
               <strong>阿辰的博客</strong>
               <small>管理后台</small>
@@ -215,13 +230,22 @@ function renderShell() {
       </aside>
       <div class="admin-main">
         <header class="topbar">
-          <button type="button" class="icon-button menu-button" data-open-nav aria-label="打开导航">${icon("menu")}</button>
+          <button type="button" class="icon-button menu-button" data-open-nav aria-label="打开导航" aria-controls="adminSidebar" aria-expanded="false">${icon("menu")}</button>
           <div class="page-heading">
             <p id="pageDescription"></p>
             <h1 id="pageTitle">管理后台</h1>
           </div>
+          <button type="button" class="command-trigger" data-command-open aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">
+            ${icon("search", 16)}
+            <span>搜索文章或快速前往</span>
+            <kbd>⌘ K</kbd>
+          </button>
           <div class="topbar-actions">
-            <a class="button button-secondary button-sm desktop-only" href="/" target="_blank" rel="noopener noreferrer">${icon("external", 16)}查看网站</a>
+            <button type="button" class="publish-indicator is-loading" data-publish-status title="点击刷新发布状态">
+              <span class="publish-indicator-dot" aria-hidden="true"></span>
+              <span data-publish-label>检查同步状态</span>
+            </button>
+            <a class="button button-primary button-sm topbar-create" href="/admin/articles/new/" data-route>${icon("plus", 16)}<span>新建文章</span></a>
             <div class="user-chip">
               <span class="user-avatar" aria-hidden="true">${escapeHtml(sessionUser(sessionInfo).slice(0, 1).toUpperCase())}</span>
               <span>
@@ -233,26 +257,286 @@ function renderShell() {
         </header>
         <main id="pageContent" class="page-content" tabindex="-1"></main>
       </div>
+      <dialog id="commandPalette" class="command-palette" aria-labelledby="commandPaletteTitle">
+        <div class="command-card">
+          <h2 id="commandPaletteTitle" class="sr-only">搜索文章或快速前往</h2>
+          <div class="command-search-row">
+            ${icon("search", 19)}
+            <label class="sr-only" for="commandSearch">搜索文章或管理功能</label>
+            <input id="commandSearch" type="search" placeholder="搜索文章、分类或管理功能…" autocomplete="off" data-command-search />
+            <kbd>Esc</kbd>
+          </div>
+          <div class="command-results" data-command-results role="listbox" aria-label="搜索结果"></div>
+          <div class="command-footer" aria-hidden="true">
+            <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+            <span><kbd>↵</kbd> 打开</span>
+            <span>支持标题、slug、分类与标签</span>
+          </div>
+        </div>
+      </dialog>
     </div>
   `;
 
+  commandPosts = null;
+  commandLoadPromise = null;
+  commandLoadError = "";
+  commandActiveIndex = 0;
+  setupCommandPalette();
   app.removeEventListener("click", handleShellClick);
   app.addEventListener("click", handleShellClick);
+  setNavigationOpen(false);
+  if (!/^\/admin\/?$/.test(window.location.pathname)) refreshGlobalPublishStatus();
   markBootComplete();
 }
 
+function setNavigationOpen(open, { restoreFocus = false } = {}) {
+  const sidebar = app.querySelector("#adminSidebar");
+  const trigger = app.querySelector("[data-open-nav]");
+  if (!sidebar || !trigger) return;
+  const mobile = window.matchMedia("(max-width: 900px)").matches;
+  const expanded = mobile && Boolean(open);
+  document.body.classList.toggle("nav-open", expanded);
+  trigger.setAttribute("aria-expanded", String(expanded));
+  if (mobile) {
+    sidebar.inert = !expanded;
+    sidebar.setAttribute("aria-hidden", String(!expanded));
+  } else {
+    sidebar.inert = false;
+    sidebar.removeAttribute("aria-hidden");
+  }
+  if (restoreFocus && mobile) trigger.focus({ preventScroll: true });
+}
+
+function setupCommandPalette() {
+  const dialog = app.querySelector("#commandPalette");
+  const input = dialog?.querySelector("[data-command-search]");
+  if (!dialog || !input) return;
+
+  input.addEventListener("input", () => {
+    commandActiveIndex = 0;
+    renderCommandResults();
+  });
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      dialog.close();
+      return;
+    }
+    const options = [...dialog.querySelectorAll("[data-command-option]")];
+    if (!options.length) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const offset = event.key === "ArrowDown" ? 1 : -1;
+      commandActiveIndex = (commandActiveIndex + offset + options.length) % options.length;
+      updateCommandSelection();
+      return;
+    }
+    if (event.key === "Enter" && document.activeElement === input) {
+      event.preventDefault();
+      options[commandActiveIndex]?.click();
+    }
+  });
+  dialog.addEventListener("pointerover", (event) => {
+    const option = event.target.closest("[data-command-option]");
+    if (!option) return;
+    const options = [...dialog.querySelectorAll("[data-command-option]")];
+    commandActiveIndex = Math.max(0, options.indexOf(option));
+    updateCommandSelection({ scroll: false });
+  });
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+}
+
+function openCommandPalette() {
+  const dialog = app.querySelector("#commandPalette");
+  const input = dialog?.querySelector("[data-command-search]");
+  if (!dialog || !input) return;
+  const otherDialog = document.querySelector("dialog[open]");
+  if (otherDialog && otherDialog !== dialog) return;
+  if (!dialog.open) dialog.showModal();
+  input.value = "";
+  commandActiveIndex = 0;
+  renderCommandResults();
+  input.focus({ preventScroll: true });
+  loadCommandPosts();
+}
+
+function closeCommandPalette() {
+  const dialog = app.querySelector("#commandPalette");
+  if (dialog?.open) dialog.close();
+}
+
+function commandMatches(item, query) {
+  if (!query) return true;
+  return [item.label, item.description, item.keywords]
+    .filter(Boolean)
+    .join(" ")
+    .toLocaleLowerCase("zh-CN")
+    .includes(query);
+}
+
+function commandOption(item, index, type = "destination") {
+  const meta = type === "post"
+    ? `${item.draft ? "草稿" : "已发布"} · ${item.slug || "无 slug"}`
+    : item.description;
+  return `
+    <a id="command-option-${index}" class="command-option" href="${item.href}" data-route data-command-option role="option" aria-selected="false">
+      <span class="command-option-icon">${icon(item.icon, 17)}</span>
+      <span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(meta)}</small></span>
+      ${type === "post" ? '<span class="command-option-type">文章</span>' : icon("chevronRight", 15)}
+    </a>
+  `;
+}
+
+function renderCommandResults() {
+  const dialog = app.querySelector("#commandPalette");
+  const target = dialog?.querySelector("[data-command-results]");
+  const input = dialog?.querySelector("[data-command-search]");
+  if (!target || !input) return;
+  const query = input.value.trim().toLocaleLowerCase("zh-CN");
+  const destinations = commandDestinations.filter((item) => commandMatches(item, query));
+  const matchingPosts = Array.isArray(commandPosts)
+    ? commandPosts
+      .filter((post) => commandMatches({
+        label: post.title,
+        description: post.slug,
+        keywords: [...(post.categories || []), ...(post.tags || [])].join(" "),
+      }, query))
+      .slice(0, query ? 8 : 5)
+      .map((post) => ({
+        ...post,
+        label: post.title || "未命名文章",
+        href: `/admin/articles/edit/?slug=${encodeURIComponent(post.slug)}`,
+        icon: "articles",
+      }))
+    : [];
+  let index = 0;
+  const destinationHtml = destinations.length
+    ? `<p class="command-group-label">快速前往</p>${destinations.map((item) => commandOption(item, index++)).join("")}`
+    : "";
+  const postHtml = matchingPosts.length
+    ? `<p class="command-group-label">${query ? "匹配文章" : "最近内容"}</p>${matchingPosts.map((item) => commandOption(item, index++, "post")).join("")}`
+    : "";
+  let stateHtml = "";
+  if (commandPosts === null && !commandLoadError) {
+    stateHtml = '<div class="command-state"><span class="spinner"></span><span>正在读取文章…</span></div>';
+  } else if (commandLoadError) {
+    stateHtml = `<div class="command-state is-error">${icon("warning", 17)}<span>${escapeHtml(commandLoadError)}</span></div>`;
+  } else if (!destinationHtml && !postHtml) {
+    stateHtml = `<div class="command-empty">${icon("search", 22)}<strong>没有找到匹配结果</strong><span>试试文章标题、slug、分类或标签。</span></div>`;
+  }
+  target.innerHTML = `${destinationHtml}${postHtml}${stateHtml}`;
+  commandActiveIndex = Math.min(commandActiveIndex, Math.max(0, index - 1));
+  updateCommandSelection({ scroll: false });
+}
+
+function updateCommandSelection({ scroll = true } = {}) {
+  const dialog = app.querySelector("#commandPalette");
+  const input = dialog?.querySelector("[data-command-search]");
+  const options = [...(dialog?.querySelectorAll("[data-command-option]") || [])];
+  options.forEach((option, index) => {
+    const active = index === commandActiveIndex;
+    option.classList.toggle("active", active);
+    option.setAttribute("aria-selected", String(active));
+  });
+  const activeOption = options[commandActiveIndex];
+  if (input) {
+    if (activeOption) input.setAttribute("aria-activedescendant", activeOption.id);
+    else input.removeAttribute("aria-activedescendant");
+  }
+  if (scroll) activeOption?.scrollIntoView({ block: "nearest" });
+}
+
+function loadCommandPosts() {
+  if (commandPosts !== null || commandLoadPromise) return commandLoadPromise;
+  commandLoadError = "";
+  commandLoadPromise = api.posts()
+    .then((payload) => {
+      const collection = payload?.posts ?? payload;
+      commandPosts = Array.isArray(collection) ? collection : [];
+      commandPosts.sort((a, b) => String(b.updatedAt || b.date || "").localeCompare(String(a.updatedAt || a.date || "")));
+    })
+    .catch((error) => {
+      if (error.name === "AbortError" || error.status === 401) return;
+      commandLoadError = error.message || "文章搜索暂时不可用。";
+      commandPosts = [];
+    })
+    .finally(() => {
+      commandLoadPromise = null;
+      if (app.querySelector("#commandPalette")?.open) renderCommandResults();
+    });
+  return commandLoadPromise;
+}
+
+function renderGlobalPublishStatus(target, status = {}) {
+  if (!target?.isConnected) return;
+  target.className = "publish-indicator";
+  if (status.error) {
+    target.classList.add("is-unknown");
+    target.dataset.state = "unknown";
+    target.querySelector("[data-publish-label]").textContent = "状态未知";
+    target.title = `${status.error}；点击重试`;
+  } else if (status.pending) {
+    target.classList.add("is-pending");
+    target.dataset.state = "pending";
+    target.querySelector("[data-publish-label]").textContent = `${status.count || 1} 个待推送`;
+    target.title = "有内容等待推送，点击查看";
+  } else {
+    target.classList.add("is-synced");
+    target.dataset.state = "synced";
+    target.querySelector("[data-publish-label]").textContent = "仓库已同步";
+    target.title = "Git 内容仓库已同步；这不代表线上部署完成。点击刷新";
+  }
+  target.disabled = false;
+}
+
+async function refreshGlobalPublishStatus(knownStatus = null) {
+  const target = app.querySelector("[data-publish-status]");
+  if (!target) return;
+  if (knownStatus) {
+    renderGlobalPublishStatus(target, knownStatus);
+    return;
+  }
+  target.className = "publish-indicator is-loading";
+  target.dataset.state = "loading";
+  target.querySelector("[data-publish-label]").textContent = "检查同步状态";
+  target.disabled = true;
+  try {
+    const status = await api.publishStatus();
+    renderGlobalPublishStatus(target, status);
+  } catch (error) {
+    if (error.name === "AbortError" || error.status === 401) return;
+    renderGlobalPublishStatus(target, { error: error.message || "无法检查发布状态。" });
+  }
+}
+
 async function handleShellClick(event) {
+  if (event.target.closest("[data-command-open]")) {
+    openCommandPalette();
+    return;
+  }
+  const publishIndicator = event.target.closest("[data-publish-status]");
+  if (publishIndicator) {
+    if (publishIndicator.dataset.state === "pending" && window.location.pathname !== "/admin/") {
+      await navigate("/admin/");
+    } else {
+      refreshGlobalPublishStatus();
+    }
+    return;
+  }
   const routeLink = event.target.closest("a[data-route]");
   if (routeLink) {
     event.preventDefault();
+    closeCommandPalette();
     await navigate(`${routeLink.pathname}${routeLink.search}`);
     return;
   }
   if (event.target.closest("[data-open-nav]")) {
-    document.body.classList.add("nav-open");
+    setNavigationOpen(true);
   }
   if (event.target.closest("[data-close-nav]")) {
-    document.body.classList.remove("nav-open");
+    setNavigationOpen(false, { restoreFocus: true });
   }
   if (event.target.closest("[data-logout]")) {
     if (!(await canLeave())) return;
@@ -323,10 +607,14 @@ async function checkCurrentAssetVersion() {
     window.location.reload();
     return false;
   }
+  assetVersionVerifiedAt = Date.now();
   return true;
 }
 
 function ensureCurrentAssetVersion() {
+  if (Date.now() - assetVersionVerifiedAt < ASSET_VERSION_CACHE_MS) {
+    return Promise.resolve(true);
+  }
   if (!assetVersionCheckPromise) {
     assetVersionCheckPromise = checkCurrentAssetVersion()
       .finally(() => {
@@ -369,7 +657,7 @@ async function renderRoute(preparedRoute = null) {
   leaveGuard = null;
   const controller = new AbortController();
   pageController = controller;
-  document.body.classList.remove("nav-open");
+  setNavigationOpen(false);
   currentLocation = `${window.location.pathname}${window.location.search}`;
 
   if (!route) {
@@ -400,6 +688,7 @@ async function renderRoute(preparedRoute = null) {
     navigate,
     toast,
     confirm: confirmAction,
+    refreshPublishStatus: refreshGlobalPublishStatus,
     setLeaveGuard(guard) {
       leaveGuard = typeof guard === "function" ? guard : null;
     },
@@ -504,6 +793,22 @@ function confirmAction(options = {}) {
 setUnauthorizedHandler(() => {
   clearCsrfToken();
   renderLogin("登录已过期，请重新登录。");
+});
+
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.body.classList.contains("nav-open")) {
+    event.preventDefault();
+    setNavigationOpen(false, { restoreFocus: true });
+    return;
+  }
+  if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+  if (!app.querySelector("#commandPalette")) return;
+  event.preventDefault();
+  openCommandPalette();
+});
+
+window.matchMedia("(max-width: 900px)").addEventListener("change", () => {
+  setNavigationOpen(false);
 });
 
 window.addEventListener("popstate", async () => {

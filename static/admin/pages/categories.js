@@ -5,7 +5,7 @@ import {
   formatNumber,
   icon,
   loadingState,
-} from "../ui.js?v=20260801-console-5";
+} from "../ui.js?v=20260907-admin-1";
 
 export async function renderCategories(context) {
   const { api, container, signal, confirm, toast, setLeaveGuard } = context;
@@ -30,18 +30,18 @@ export async function renderCategories(context) {
         </div>
       </div>
 
-      <div id="categoryAlert" class="form-alert is-hidden" role="alert"></div>
-      <section id="categoryPanel" class="panel category-panel">
-        ${loadingState("正在加载分类…")}
-      </section>
-      <p id="sortStatus" class="sr-only" aria-live="polite"></p>
-      <div id="categorySavebar" class="category-savebar is-hidden">
-        <p>分类有尚未保存的更改。保存后将同步更新博客分类与排序。</p>
+      <div id="categorySavebar" class="category-savebar is-hidden" role="status">
+        <p><strong>有未保存的分类更改</strong><span>保存后会同步更新博客分类与排序。</span></p>
         <div class="toolbar-actions">
           <button type="button" class="button button-secondary button-sm" data-discard>撤销更改</button>
           <button type="button" class="button button-primary button-sm" data-save-categories>保存更改</button>
         </div>
       </div>
+      <div id="categoryAlert" class="form-alert is-hidden" role="alert"></div>
+      <section id="categoryPanel" class="panel category-panel">
+        ${loadingState("正在加载分类…")}
+      </section>
+      <p id="sortStatus" class="sr-only" aria-live="polite"></p>
 
       <dialog id="categoryDialog" class="dialog" aria-labelledby="categoryDialogTitle">
         <form id="categoryForm" class="dialog-card" novalidate>

@@ -159,6 +159,12 @@ export const api = {
   overview(signal) {
     return request("/overview", { signal });
   },
+  publishStatus(signal) {
+    return request("/publish/status", { signal });
+  },
+  retryPublish(signal) {
+    return request("/publish/retry", { method: "POST", body: {}, signal });
+  },
   posts(signal) {
     return request("/posts", { signal });
   },

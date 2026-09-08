@@ -7,13 +7,37 @@ import {
   slugify,
   today,
   unwrap,
-} from "../ui.js?v=20260801-console-5";
+} from "../ui.js?v=20260907-admin-1";
+
+const ARTICLE_TEMPLATE_KEY = "vistar:article-template";
+const LOCAL_DRAFT_PREFIX = "vistar:local-draft:";
+const LOCAL_DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function renderEditor(context) {
-  const { api, container, signal, navigate, toast, confirm, setLeaveGuard, setTitle } = context;
+  const {
+    api,
+    container,
+    signal,
+    navigate,
+    toast,
+    confirm,
+    refreshPublishStatus,
+    setLeaveGuard,
+    setTitle,
+  } = context;
   const params = new URLSearchParams(window.location.search);
   let originalSlug = params.get("slug") || "";
   const editing = window.location.pathname.includes("/edit/");
+  let duplicatedTemplate = null;
+  if (!editing) {
+    try {
+      const storedTemplate = sessionStorage.getItem(ARTICLE_TEMPLATE_KEY);
+      sessionStorage.removeItem(ARTICLE_TEMPLATE_KEY);
+      duplicatedTemplate = storedTemplate ? JSON.parse(storedTemplate) : null;
+    } catch {
+      duplicatedTemplate = null;
+    }
+  }
   let version = null;
   let categories = [];
   let post = {
@@ -57,6 +81,15 @@ export async function renderEditor(context) {
       version = postPayload.version ?? rawPost.version ?? null;
       originalSlug = rawPost.slug || originalSlug;
       setTitle("编辑文章", `最后更新于 ${formatDate(post.updatedAt || post.date, Boolean(post.updatedAt))}`);
+    } else if (duplicatedTemplate && typeof duplicatedTemplate === "object") {
+      post = {
+        ...post,
+        ...duplicatedTemplate,
+        draft: true,
+        tags: Array.isArray(duplicatedTemplate.tags) ? duplicatedTemplate.tags : [],
+        categories: Array.isArray(duplicatedTemplate.categories) ? duplicatedTemplate.categories : [],
+      };
+      setTitle("复制文章", "已创建独立副本，保存前不会影响原文");
     } else {
       setTitle("新建文章", "撰写并发布新的博客内容");
     }
@@ -69,9 +102,24 @@ export async function renderEditor(context) {
 
   container.innerHTML = `
     <form id="articleForm" class="editor-page" novalidate>
-      <div class="editor-toolbar">
-        <a href="/admin/articles/" class="back-link" data-route>${icon("arrowLeft", 17)}返回文章列表</a>
-        <span id="saveState" class="save-state">所有更改均已保存</span>
+      <div class="editor-commandbar">
+        <div class="editor-commandbar-status">
+          <a href="/admin/articles/" class="back-link" data-route>${icon("arrowLeft", 17)}返回文章列表</a>
+          <span id="saveState" class="save-state" aria-live="polite">所有更改均已保存</span>
+        </div>
+        <div class="editor-commandbar-actions">
+          <button type="button" class="button button-secondary" data-save="draft">保存草稿 <kbd>⌘S</kbd></button>
+          <button type="submit" class="button button-primary" data-save="publish">${editing && !post.draft ? "保存并发布" : "发布文章"}</button>
+        </div>
+      </div>
+
+      <div class="editor-local-backup is-hidden" data-local-draft-notice role="status">
+        <span class="editor-local-backup-icon">${icon("history", 17)}</span>
+        <p><strong>发现本地备份</strong><span data-local-draft-time></span></p>
+        <div>
+          <button type="button" class="button button-ghost button-sm" data-discard-local-draft>忽略</button>
+          <button type="button" class="button button-secondary button-sm" data-restore-local-draft>恢复内容</button>
+        </div>
       </div>
 
       <section class="panel editor-meta">
@@ -110,12 +158,18 @@ export async function renderEditor(context) {
         </div>
       </section>
 
-      <section class="editor-workspace">
+      <div class="editor-view-switch" role="group" aria-label="编辑器视图">
+        <button type="button" data-editor-view="write" aria-pressed="false">写作</button>
+        <button type="button" data-editor-view="split" aria-pressed="true">分栏</button>
+        <button type="button" data-editor-view="preview" aria-pressed="false">预览</button>
+      </div>
+
+      <section class="editor-workspace" data-editor-view="split">
         <div class="panel editor-area">
           <div class="panel-header">
             <div><h2>Markdown 正文</h2><p>支持标题、列表、引用、链接、图片与代码块</p></div>
             <div class="editor-header-actions">
-              <span id="wordCount" class="editor-counter">0 字</span>
+              <span id="wordCount" class="editor-counter">0 字 · 约 1 分钟</span>
               <button type="button" class="button button-secondary button-sm" data-insert-image>
                 ${icon("image", 16)}插入图片
               </button>
@@ -137,10 +191,6 @@ export async function renderEditor(context) {
       </section>
 
       <div id="editorAlert" class="form-alert is-hidden" role="alert"></div>
-      <div class="sticky-editor-actions">
-        <button type="button" class="button button-secondary" data-save="draft">保存草稿</button>
-        <button type="submit" class="button button-primary" data-save="publish">${editing && !post.draft ? "保存并发布" : "发布文章"}</button>
-      </div>
     </form>
 
     <dialog id="imageUploadDialog" class="dialog" aria-labelledby="imageUploadDialogTitle">
@@ -208,6 +258,10 @@ export async function renderEditor(context) {
   const preview = container.querySelector("#markdownPreview");
   const wordCount = container.querySelector("#wordCount");
   const alertBox = container.querySelector("#editorAlert");
+  const workspace = container.querySelector(".editor-workspace");
+  const viewButtons = [...container.querySelectorAll("[data-editor-view]")];
+  const localDraftNotice = container.querySelector("[data-local-draft-notice]");
+  const localDraftTime = container.querySelector("[data-local-draft-time]");
   const imageDialog = container.querySelector("#imageUploadDialog");
   const imageForm = container.querySelector("#imageUploadForm");
   const imageFileInput = imageForm.elements.imageFile;
@@ -228,12 +282,16 @@ export async function renderEditor(context) {
     "image/webp",
   ]);
   let slugTouched = editing || Boolean(post.slug);
-  let baseline = snapshot();
+  let baseline = "";
   let saving = false;
   let uploadingImage = false;
   let selectedImage = null;
   let imagePreviewUrl = "";
   let uploadController = null;
+  let localBackupTimer = null;
+  let localBackupSavedAt = 0;
+  let localBackupKey = `${LOCAL_DRAFT_PREFIX}${editing ? originalSlug : "new"}`;
+  let recoverableLocalDraft = null;
   let insertionRange = {
     start: contentInput.value.length,
     end: contentInput.value.length,
@@ -262,21 +320,122 @@ export async function renderEditor(context) {
 
   function syncDirtyState() {
     const dirty = isDirty();
-    saveState.textContent = dirty ? "有尚未保存的更改" : "所有更改均已保存";
+    saveState.textContent = dirty
+      ? (localBackupSavedAt ? "更改已备份到此浏览器" : "有尚未保存的更改")
+      : "所有更改均已保存";
     saveState.classList.toggle("dirty", dirty);
     setLeaveGuard(dirty
-      ? () => confirm({
-        title: "离开编辑页面？",
-        message: "当前文章有尚未保存的更改，离开后这些更改将丢失。",
-        confirmLabel: "放弃更改",
-      })
+      ? () => {
+        writeLocalDraft();
+        return confirm({
+          title: "离开编辑页面？",
+          message: "更改尚未提交到服务器，但已自动备份在当前浏览器中，稍后可以恢复。",
+          confirmLabel: "暂时离开",
+          danger: false,
+        });
+      }
       : null);
   }
 
   function updatePreview() {
     const text = contentInput.value;
     preview.innerHTML = renderMarkdown(text);
-    wordCount.textContent = `${text.replace(/\s/g, "").length} 字`;
+    const characters = text.replace(/\s/g, "").length;
+    const minutes = Math.max(1, Math.ceil(characters / 400));
+    wordCount.textContent = `${characters} 字 · 约 ${minutes} 分钟`;
+  }
+
+  function removeLocalDraft(key = localBackupKey) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // A local backup is best-effort and must never block editing.
+    }
+  }
+
+  function readLocalDraft() {
+    try {
+      const stored = localStorage.getItem(localBackupKey);
+      if (!stored) return null;
+      const backup = JSON.parse(stored);
+      const savedAt = Date.parse(backup?.savedAt || "");
+      if (!backup?.post || !Number.isFinite(savedAt) || Date.now() - savedAt > LOCAL_DRAFT_MAX_AGE_MS) {
+        removeLocalDraft();
+        return null;
+      }
+      return backup;
+    } catch {
+      removeLocalDraft();
+      return null;
+    }
+  }
+
+  function writeLocalDraft() {
+    window.clearTimeout(localBackupTimer);
+    localBackupTimer = null;
+    if (!isDirty()) {
+      removeLocalDraft();
+      localBackupSavedAt = 0;
+      syncDirtyState();
+      return;
+    }
+    try {
+      const savedAt = new Date().toISOString();
+      localStorage.setItem(localBackupKey, JSON.stringify({ savedAt, post: collectPost() }));
+      localBackupSavedAt = Date.parse(savedAt);
+      syncDirtyState();
+    } catch {
+      localBackupSavedAt = 0;
+    }
+  }
+
+  function scheduleLocalDraft() {
+    window.clearTimeout(localBackupTimer);
+    localBackupTimer = window.setTimeout(writeLocalDraft, 700);
+  }
+
+  function hideLocalDraftNotice() {
+    recoverableLocalDraft = null;
+    localDraftNotice.classList.add("is-hidden");
+  }
+
+  function showLocalDraftNotice() {
+    recoverableLocalDraft = readLocalDraft();
+    if (!recoverableLocalDraft || JSON.stringify(recoverableLocalDraft.post) === snapshot()) return;
+    localDraftTime.textContent = `${formatDate(recoverableLocalDraft.savedAt, true)} 保存在此浏览器，尚未提交到服务器。`;
+    localDraftNotice.classList.remove("is-hidden");
+  }
+
+  function restoreLocalDraft() {
+    const saved = recoverableLocalDraft?.post;
+    if (!saved) return;
+    titleInput.value = saved.title || "";
+    slugInput.value = saved.slug || "";
+    form.elements.date.value = saved.date || today();
+    form.elements.tags.value = Array.isArray(saved.tags) ? saved.tags.join(", ") : "";
+    form.querySelectorAll('input[name="categories"]').forEach((checkbox) => {
+      checkbox.checked = Array.isArray(saved.categories) && saved.categories.includes(checkbox.value);
+    });
+    contentInput.value = saved.content || "";
+    post.draft = saved.draft !== false;
+    slugTouched = Boolean(slugInput.value);
+    localBackupSavedAt = Date.parse(recoverableLocalDraft.savedAt) || Date.now();
+    hideLocalDraftNotice();
+    updatePreview();
+    syncDirtyState();
+    scheduleLocalDraft();
+    toast("已恢复浏览器中的本地备份。");
+    contentInput.focus();
+  }
+
+  function setEditorView(view) {
+    if (!workspace || !["write", "split", "preview"].includes(view)) return;
+    workspace.dataset.editorView = view;
+    viewButtons.forEach((button) => {
+      const active = button.dataset.editorView === view;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
   }
 
   function rememberInsertionRange() {
@@ -510,29 +669,40 @@ export async function renderEditor(context) {
     return valid;
   }
 
-  function setSavingState(active) {
+  function setSavingState(active, asDraft = post.draft) {
     saving = active;
     form.querySelectorAll("[data-save]").forEach((button) => {
       button.disabled = active;
     });
     form.querySelector("[data-insert-image]").disabled = active;
-    if (active) saveState.textContent = "正在保存并发布…";
+    if (active) saveState.textContent = asDraft ? "正在保存草稿…" : "正在保存并发布…";
   }
 
   async function save(asDraft) {
     if (saving) return;
+    if (asDraft && post.draft === false) {
+      const accepted = await confirm({
+        title: "将文章转为草稿？",
+        message: "保存后这篇文章会从博客前台下线，之后可再次发布。",
+        confirmLabel: "转为草稿",
+        danger: false,
+      });
+      if (!accepted) return;
+    }
+    const previousDraft = post.draft;
     post.draft = asDraft;
     const payload = collectPost();
     payload.draft = asDraft;
     if (!validate(payload)) {
-      post.draft = JSON.parse(baseline).draft;
+      post.draft = previousDraft;
       form.querySelector(".input-error")?.focus();
       return;
     }
     if (editing) payload.version = version;
 
-    setSavingState(true);
+    setSavingState(true, asDraft);
     try {
+      const previousLocalBackupKey = localBackupKey;
       const result = editing
         ? await api.updatePost(originalSlug, payload, signal)
         : await api.createPost(payload, signal);
@@ -549,8 +719,18 @@ export async function renderEditor(context) {
         categories: post.categories || [],
         content: post.content || "",
       });
+      window.clearTimeout(localBackupTimer);
+      localBackupTimer = null;
+      removeLocalDraft(previousLocalBackupKey);
+      localBackupKey = `${LOCAL_DRAFT_PREFIX}${originalSlug}`;
+      removeLocalDraft(localBackupKey);
+      localBackupSavedAt = 0;
+      duplicatedTemplate = null;
+      hideLocalDraftNotice();
       setLeaveGuard(null);
+      form.querySelector('[data-save="publish"]').textContent = asDraft ? "发布文章" : "保存并发布";
       toast(asDraft ? "草稿已保存。" : "文章已发布。");
+      refreshPublishStatus?.();
 
       const nextUrl = `/admin/articles/edit/?slug=${encodeURIComponent(originalSlug)}`;
       if (!editing || window.location.search !== `?slug=${encodeURIComponent(originalSlug)}`) {
@@ -562,16 +742,34 @@ export async function renderEditor(context) {
       }
     } catch (error) {
       if (error.name === "AbortError") return;
+      post.draft = previousDraft;
       const message = error.status === 409
         ? "文章已被其他会话修改，请刷新页面后重新编辑。"
         : error.message;
+      if (error.payload?.code === "publish_pending") refreshPublishStatus?.();
       alertBox.textContent = message;
       alertBox.classList.remove("is-hidden");
       toast(message, "error");
       syncDirtyState();
     } finally {
-      setSavingState(false);
+      setSavingState(false, asDraft);
     }
+  }
+
+  function handleEditorShortcut(event) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      save(post.draft);
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === "Enter") {
+      event.preventDefault();
+      save(false);
+    }
+  }
+
+  function persistLocalDraftOnPageHide() {
+    if (isDirty()) writeLocalDraft();
   }
 
   titleInput.addEventListener("input", () => {
@@ -586,13 +784,26 @@ export async function renderEditor(context) {
   form.addEventListener("input", () => {
     updatePreview();
     syncDirtyState();
+    scheduleLocalDraft();
   });
-  form.addEventListener("change", syncDirtyState);
+  form.addEventListener("change", () => {
+    syncDirtyState();
+    scheduleLocalDraft();
+  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     save(false);
   });
   form.querySelector('[data-save="draft"]').addEventListener("click", () => save(true));
+  viewButtons.forEach((button) => {
+    button.addEventListener("click", () => setEditorView(button.dataset.editorView));
+  });
+  container.querySelector("[data-restore-local-draft]").addEventListener("click", restoreLocalDraft);
+  container.querySelector("[data-discard-local-draft]").addEventListener("click", () => {
+    removeLocalDraft();
+    hideLocalDraftNotice();
+    toast("已忽略这份本地备份。");
+  });
   form.querySelector("[data-insert-image]").addEventListener("click", openImageDialog);
   imageForm.querySelector("[data-choose-image]").addEventListener("click", () => imageFileInput.click());
   imageForm.querySelector("[data-replace-image]").addEventListener("click", () => imageFileInput.click());
@@ -610,12 +821,31 @@ export async function renderEditor(context) {
     event.preventDefault();
     closeImageDialog();
   });
+  window.addEventListener("keydown", handleEditorShortcut);
+  window.addEventListener("pagehide", persistLocalDraftOnPageHide);
 
   updatePreview();
-  baseline = snapshot();
+  baseline = duplicatedTemplate
+    ? JSON.stringify({
+      slug: "",
+      title: "",
+      date: today(),
+      draft: true,
+      tags: [],
+      categories: [],
+      content: "",
+    })
+    : snapshot();
+  setEditorView(window.matchMedia("(max-width: 900px)").matches ? "write" : "split");
   syncDirtyState();
+  showLocalDraftNotice();
+  if (duplicatedTemplate) scheduleLocalDraft();
 
   return () => {
+    if (isDirty()) writeLocalDraft();
+    window.clearTimeout(localBackupTimer);
+    window.removeEventListener("keydown", handleEditorShortcut);
+    window.removeEventListener("pagehide", persistLocalDraftOnPageHide);
     uploadController?.abort();
     revokeImagePreview();
   };

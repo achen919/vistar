@@ -7,7 +7,7 @@ import {
   loadingState,
   today,
   unwrap,
-} from "../ui.js?v=20260801-console-5";
+} from "../ui.js?v=20260907-admin-1";
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
   month: "long",

@@ -76,6 +76,12 @@ The console is split into task-focused routes:
   per-occurrence completion tracking, and daily completion statistics.
 - `/admin/analytics/` - PV/UV trends, popular pages, and referring sites.
 
+The shell also includes a `Command/Ctrl + K` article and navigation search,
+visible Git push-queue status with self-service retry, mobile-friendly article
+cards, and filter state preserved in the URL. The editor keeps a seven-day
+browser-local recovery copy between server saves; this is intentionally local
+because every server write validates Hugo and creates a Git commit.
+
 Article editing and category editing are independent. Category responses and
 article details include versions, so a stale browser tab receives a conflict
 instead of silently overwriting newer work. Category names use a stable ID;
