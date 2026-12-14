@@ -3,10 +3,10 @@ import {
   ApiError,
   clearCsrfToken,
   setUnauthorizedHandler,
-} from "./api.js?v=20261214-admin-1";
-import { escapeHtml, icon } from "./ui.js?v=20261214-admin-1";
+} from "./api.js?v=20261214-admin-2";
+import { escapeHtml, icon } from "./ui.js?v=20261214-admin-2";
 
-const ASSET_VERSION = "20261214-admin-1";
+const ASSET_VERSION = "20261214-admin-2";
 const ASSET_VERSION_TIMEOUT_MS = 10_000;
 const ASSET_VERSION_CACHE_MS = 5 * 60 * 1000;
 const app = document.querySelector("#app");
@@ -18,35 +18,35 @@ const routes = [
     match: /^\/admin(?:\/articles)?\/?$/,
     section: "articles",
     title: "文章管理",
-    load: () => import("./pages/articles.js?v=20261214-admin-1")
+    load: () => import("./pages/articles.js?v=20261214-admin-2")
       .then((module) => module.renderArticles),
   },
   {
     match: /^\/admin\/articles\/new\/?$/,
     section: "editor",
     title: "新建文章",
-    load: () => import("./pages/editor.js?v=20261214-admin-1")
+    load: () => import("./pages/editor.js?v=20261214-admin-2")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/articles\/edit\/?$/,
     section: "editor",
     title: "编辑文章",
-    load: () => import("./pages/editor.js?v=20261214-admin-1")
+    load: () => import("./pages/editor.js?v=20261214-admin-2")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/categories\/?$/,
     section: "categories",
     title: "分类管理",
-    load: () => import("./pages/categories.js?v=20261214-admin-1")
+    load: () => import("./pages/categories.js?v=20261214-admin-2")
       .then((module) => module.renderCategories),
   },
   {
     match: /^\/admin\/analytics\/?$/,
     section: "analytics",
     title: "数据统计",
-    load: () => import("./pages/analytics.js?v=20261214-admin-1")
+    load: () => import("./pages/analytics.js?v=20261214-admin-2")
       .then((module) => module.renderAnalytics),
   },
 ];

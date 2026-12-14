@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const adminRoot = path.resolve("static/admin");
-const assetVersion = "20261214-admin-1";
+const assetVersion = "20261214-admin-2";
 const indexSource = await fs.readFile(
   path.join(adminRoot, "index.html"),
   "utf8",

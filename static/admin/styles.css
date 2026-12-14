@@ -82,7 +82,7 @@ select:disabled {
   opacity: 0.6;
 }
 
-:focus-visible:not(input, select, textarea, .page-content) {
+:focus-visible:not(input, select, textarea) {
   outline: 3px solid rgba(23, 23, 22, 0.22);
   outline-offset: 2px;
 }
@@ -309,6 +309,11 @@ p {
   width: 100%;
   padding: 12px;
   margin-top: 12px;
+}
+
+/* Route focus moves to the main landmark, never a clickable control. */
+.page-content:focus {
+  outline: none;
 }
 
 .page-section,

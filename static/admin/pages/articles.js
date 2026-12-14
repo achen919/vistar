@@ -8,7 +8,7 @@ import {
   loadingState,
   today,
   unwrap,
-} from "../ui.js?v=20261214-admin-1";
+} from "../ui.js?v=20261214-admin-2";
 
 const ARTICLE_TEMPLATE_KEY = "vistar:article-template";
 
