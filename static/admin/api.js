@@ -156,9 +156,6 @@ export const api = {
   logout(signal) {
     return request("/logout", { method: "POST", body: {}, signal });
   },
-  overview(signal) {
-    return request("/overview", { signal });
-  },
   publishStatus(signal) {
     return request("/publish/status", { signal });
   },
@@ -205,55 +202,5 @@ export const api = {
   },
   uploadImage(file, signal, onProgress) {
     return uploadImage(file, signal, onProgress);
-  },
-  todos(date, signal) {
-    const query = date ? `?date=${encodeURIComponent(date)}` : "";
-    return request(`/todos${query}`, { signal });
-  },
-  todoStats(signal, days = 30, endDate = "") {
-    const params = new URLSearchParams({ days: String(days) });
-    if (endDate) params.set("endDate", endDate);
-    return request(`/todos/stats?${params}`, { signal });
-  },
-  createTodo(todo, signal) {
-    return request("/todos", { method: "POST", body: todo, signal });
-  },
-  updateTodo(identifier, todo, signal) {
-    return request(`/todos/${encodeURIComponent(identifier)}`, {
-      method: "PUT",
-      body: todo,
-      signal,
-    });
-  },
-  deleteTodo(identifier, signal) {
-    return request(`/todos/${encodeURIComponent(identifier)}`, {
-      method: "DELETE",
-      signal,
-    });
-  },
-  todoPlans(signal) {
-    return request("/todo-plans", { signal });
-  },
-  createTodoPlan(plan, signal) {
-    return request("/todo-plans", { method: "POST", body: plan, signal });
-  },
-  updateTodoPlan(identifier, plan, signal) {
-    return request(`/todo-plans/${encodeURIComponent(identifier)}`, {
-      method: "PUT",
-      body: plan,
-      signal,
-    });
-  },
-  deleteTodoPlan(identifier, signal) {
-    return request(`/todo-plans/${encodeURIComponent(identifier)}`, {
-      method: "DELETE",
-      signal,
-    });
-  },
-  updateTodoOccurrence(identifier, date, completed, signal) {
-    return request(
-      `/todo-plans/${encodeURIComponent(identifier)}/occurrences/${encodeURIComponent(date)}`,
-      { method: "PUT", body: { completed }, signal },
-    );
   },
 };

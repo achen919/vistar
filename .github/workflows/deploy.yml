@@ -446,11 +446,9 @@ jobs:
             admin/admin.js \
             admin/api.js \
             admin/ui.js \
-            admin/pages/dashboard.js \
             admin/pages/articles.js \
             admin/pages/editor.js \
             admin/pages/categories.js \
-            admin/pages/todos.js \
             admin/pages/analytics.js \
             icons/chen-mark.svg \
             icons/chen-mark-16.png \

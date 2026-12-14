@@ -48,19 +48,14 @@ export function slugify(value) {
 
 export function icon(name, size = 20) {
   const paths = {
+    more: '<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>',
     dashboard: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     articles: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>',
     categories: '<path d="M20.6 13.7 12 22.3 1.7 12V2h10.3z"/><circle cx="7" cy="7" r="1.2"/>',
-    todos: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 8 1.5 1.5L12 6M13 9h4M7 15l1.5 1.5L12 13M13 16h4"/>',
     analytics: '<path d="M4 19V9M10 19V5M16 19v-7M22 19V2"/><path d="M2 19h22"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 2-2 5 5"/>',
     check: '<path d="m5 12 4 4L19 6"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
-    calendarRange: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h3M13 14h3M8 18h3"/>',
-    repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
-    sparkles: '<path d="m12 3-1.4 3.6L7 8l3.6 1.4L12 13l1.4-3.6L17 8l-3.6-1.4zM5 15l-.8 2.2L2 18l2.2.8L5 21l.8-2.2L8 18l-2.2-.8zM19 14l-.7 1.8-1.8.7 1.8.7L19 19l.7-1.8 1.8-.7-1.8-.7z"/>',
-    gitBranch: '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 7c1.5 3 4.5 4 8 2.5M18 7v3"/>',
-    uploadCloud: '<path d="M16 16l-4-4-4 4M12 12v9"/><path d="M20.4 17.5A5 5 0 0 0 18 8.2 7 7 0 0 0 4.3 10.5 4.5 4.5 0 0 0 5 19h2"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -80,18 +75,6 @@ export function icon(name, size = 20) {
     warning: '<path d="M10.3 3.7 1.8 18.2A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.8L13.7 3.7a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
   };
   return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ""}</svg>`;
-}
-
-export function statusBadge(draft) {
-  return draft
-    ? '<span class="badge badge-muted"><span class="badge-dot"></span>草稿</span>'
-    : '<span class="badge badge-success"><span class="badge-dot"></span>已发布</span>';
-}
-
-export function renderTags(items, className = "tag") {
-  const values = Array.isArray(items) ? items.filter(Boolean) : [];
-  if (!values.length) return '<span class="text-muted">—</span>';
-  return `<div class="tag-list">${values.map((item) => `<span class="${className}">${escapeHtml(item)}</span>`).join("")}</div>`;
 }
 
 export function loadingState(label = "正在加载数据…") {

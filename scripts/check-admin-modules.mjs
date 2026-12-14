@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const adminRoot = path.resolve("static/admin");
-const assetVersion = "20260907-admin-1";
+const assetVersion = "20261214-admin-1";
 const indexSource = await fs.readFile(
   path.join(adminRoot, "index.html"),
   "utf8",
@@ -37,11 +37,9 @@ const entrySpecifiers = [
   "admin.js",
   `api.js?v=${assetVersion}`,
   `ui.js?v=${assetVersion}`,
-  `pages/dashboard.js?v=${assetVersion}`,
   `pages/articles.js?v=${assetVersion}`,
   `pages/editor.js?v=${assetVersion}`,
   `pages/categories.js?v=${assetVersion}`,
-  `pages/todos.js?v=${assetVersion}`,
   `pages/analytics.js?v=${assetVersion}`,
 ];
 const moduleCache = new Map();
@@ -107,8 +105,8 @@ for (const match of adminSource.matchAll(dynamicRoutePattern)) {
     throw new Error(`${moduleUrl.href} does not export ${exportName}.`);
   }
 }
-if (dynamicRouteCount !== 7) {
-  throw new Error(`Expected 7 lazy admin routes, found ${dynamicRouteCount}.`);
+if (dynamicRouteCount !== 5) {
+  throw new Error(`Expected 5 lazy admin routes, found ${dynamicRouteCount}.`);
 }
 
 console.log(`Linked ${moduleCache.size} admin ESM modules.`);

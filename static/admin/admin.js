@@ -3,10 +3,10 @@ import {
   ApiError,
   clearCsrfToken,
   setUnauthorizedHandler,
-} from "./api.js?v=20260907-admin-1";
-import { escapeHtml, icon } from "./ui.js?v=20260907-admin-1";
+} from "./api.js?v=20261214-admin-1";
+import { escapeHtml, icon } from "./ui.js?v=20261214-admin-1";
 
-const ASSET_VERSION = "20260907-admin-1";
+const ASSET_VERSION = "20261214-admin-1";
 const ASSET_VERSION_TIMEOUT_MS = 10_000;
 const ASSET_VERSION_CACHE_MS = 5 * 60 * 1000;
 const app = document.querySelector("#app");
@@ -15,59 +15,38 @@ const toastRegion = document.querySelector("#toastRegion");
 
 const routes = [
   {
-    match: /^\/admin\/?$/,
-    section: "dashboard",
-    title: "仪表盘",
-    description: "博客运营概览",
-    load: () => import("./pages/dashboard.js?v=20260907-admin-1")
-      .then((module) => module.renderDashboard),
-  },
-  {
-    match: /^\/admin\/articles\/?$/,
+    match: /^\/admin(?:\/articles)?\/?$/,
     section: "articles",
     title: "文章管理",
-    description: "管理全部内容与发布状态",
-    load: () => import("./pages/articles.js?v=20260907-admin-1")
+    load: () => import("./pages/articles.js?v=20261214-admin-1")
       .then((module) => module.renderArticles),
   },
   {
     match: /^\/admin\/articles\/new\/?$/,
-    section: "articles",
+    section: "editor",
     title: "新建文章",
-    description: "撰写并发布新的博客内容",
-    load: () => import("./pages/editor.js?v=20260907-admin-1")
+    load: () => import("./pages/editor.js?v=20261214-admin-1")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/articles\/edit\/?$/,
-    section: "articles",
+    section: "editor",
     title: "编辑文章",
-    description: "修改文章内容与发布状态",
-    load: () => import("./pages/editor.js?v=20260907-admin-1")
+    load: () => import("./pages/editor.js?v=20261214-admin-1")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/categories\/?$/,
     section: "categories",
     title: "分类管理",
-    description: "维护分类并调整前台展示顺序",
-    load: () => import("./pages/categories.js?v=20260907-admin-1")
+    load: () => import("./pages/categories.js?v=20261214-admin-1")
       .then((module) => module.renderCategories),
-  },
-  {
-    match: /^\/admin\/todos\/?$/,
-    section: "todos",
-    title: "每日 Todo",
-    description: "规划今日事项并回顾每日完成情况",
-    load: () => import("./pages/todos.js?v=20260907-admin-1")
-      .then((module) => module.renderTodos),
   },
   {
     match: /^\/admin\/analytics\/?$/,
     section: "analytics",
     title: "数据统计",
-    description: "查看网站访问与内容表现",
-    load: () => import("./pages/analytics.js?v=20260907-admin-1")
+    load: () => import("./pages/analytics.js?v=20261214-admin-1")
       .then((module) => module.renderAnalytics),
   },
 ];
@@ -76,12 +55,9 @@ const commandDestinations = [
   { label: "新建文章", description: "打开 Markdown 编辑器", href: "/admin/articles/new/", icon: "plus", keywords: "new write create 写作 创建" },
   { label: "文章管理", description: "搜索、筛选和管理全部内容", href: "/admin/articles/", icon: "articles", keywords: "posts content drafts 文章 草稿" },
   { label: "分类管理", description: "维护分类与前台顺序", href: "/admin/categories/", icon: "categories", keywords: "categories tags 分类" },
-  { label: "每日 Todo", description: "安排今日任务与重复计划", href: "/admin/todos/", icon: "todos", keywords: "todo tasks 任务 计划" },
   { label: "数据统计", description: "查看访问趋势与热门内容", href: "/admin/analytics/", icon: "analytics", keywords: "analytics stats pv uv 数据 统计" },
-  { label: "仪表盘", description: "返回博客运营概览", href: "/admin/", icon: "dashboard", keywords: "dashboard home overview 首页 概览" },
 ];
 
-let sessionInfo = null;
 let pageController = null;
 let pageCleanup = null;
 let leaveGuard = null;
@@ -103,63 +79,38 @@ function authenticated(payload) {
   return payload.authenticated === true || Boolean(payload.user || payload.username || payload.ok);
 }
 
-function sessionUser(payload) {
-  if (typeof payload?.user === "string") return payload.user;
-  return payload?.user?.username || payload?.username || "管理员";
-}
-
 function renderLogin(message = "") {
   pageController?.abort();
   pageController = null;
   pageCleanup?.();
   pageCleanup = null;
   leaveGuard = null;
-  sessionInfo = null;
-  document.body.classList.remove("nav-open");
   document.title = "登录 | 博客管理后台";
 
   app.innerHTML = `
     <main class="login-screen">
-      <section class="login-intro" aria-label="博客管理后台介绍">
-        <a class="login-brand" href="/" target="_blank" rel="noopener noreferrer">
-          <img class="brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" aria-hidden="true" />
-          <span>
-            <strong>阿辰的博客</strong>
-            <small>内容管理后台</small>
-          </span>
-        </a>
-        <div class="login-message">
-          <p class="eyebrow">CONTENT OPERATIONS</p>
-          <h1>专注写作，清晰管理每一篇内容。</h1>
-          <p>文章、分类与访问数据统一管理。登录后可进入安全的管理工作区。</p>
+      <form id="loginForm" class="login-card">
+        <div class="login-card-head">
+          <img class="brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" />
+          <h1>阿辰的博客</h1>
+          <p>登录后继续写作</p>
         </div>
-        <p class="login-copyright">仅限授权管理员访问</p>
-      </section>
-      <section class="login-panel">
-        <form id="loginForm" class="login-card">
-          <div class="login-card-head">
-            <img class="mobile-brand brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" aria-hidden="true" />
-            <p class="eyebrow">WELCOME BACK</p>
-            <h2>登录管理后台</h2>
-            <p>请输入你的管理员账号和密码。</p>
-          </div>
-          <div id="loginError" class="form-alert ${message ? "" : "is-hidden"}" role="alert">
-            ${message ? escapeHtml(message) : ""}
-          </div>
-          <label class="field">
-            <span class="field-label">用户名</span>
-            <input name="username" type="text" autocomplete="username" required autofocus />
-          </label>
-          <label class="field">
-            <span class="field-label">密码</span>
-            <input name="password" type="password" autocomplete="current-password" required />
-          </label>
-          <button class="button button-primary button-lg button-block" type="submit">
-            <span>登录</span>
-          </button>
-          <p class="login-hint">页面不包含默认账号或密码；凭据仅用于本次登录。</p>
-        </form>
-      </section>
+        <div id="loginError" class="form-alert ${message ? "" : "is-hidden"}" role="alert">
+          ${message ? escapeHtml(message) : ""}
+        </div>
+        <label class="field">
+          <span class="field-label">用户名</span>
+          <input name="username" type="text" autocomplete="username" required autofocus />
+        </label>
+        <label class="field">
+          <span class="field-label">密码</span>
+          <input name="password" type="password" autocomplete="current-password" required />
+        </label>
+        <button class="button button-primary button-lg button-block" type="submit">
+          <span>登录</span>
+        </button>
+        <a class="login-back" href="/">${icon("arrowLeft", 16)}返回博客</a>
+      </form>
     </main>
   `;
 
@@ -180,7 +131,6 @@ function renderLogin(message = "") {
       let payload = await api.login({ username, password });
       if (!authenticated(payload)) payload = await api.session();
       if (!authenticated(payload)) throw new ApiError("登录状态无效，请重试。", 401);
-      sessionInfo = payload;
       renderShell();
       await renderRoute();
     } catch (error) {
@@ -200,63 +150,29 @@ function renderLogin(message = "") {
 function renderShell() {
   app.innerHTML = `
     <div class="admin-shell">
-      <div class="mobile-overlay" data-close-nav></div>
-      <aside id="adminSidebar" class="sidebar" aria-label="管理后台导航">
-        <div class="sidebar-head">
-          <a class="sidebar-brand" href="/admin/" data-route>
-            <img class="brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" aria-hidden="true" />
-            <span>
-              <strong>阿辰的博客</strong>
-              <small>管理后台</small>
-            </span>
-          </a>
-          <button type="button" class="icon-button sidebar-close" data-close-nav aria-label="关闭导航">${icon("close")}</button>
-        </div>
-        <nav class="sidebar-nav">
-          <p class="nav-section-label">工作台</p>
-          <a href="/admin/" data-route data-nav="dashboard">${icon("dashboard")}<span>仪表盘</span></a>
-          <p class="nav-section-label">内容管理</p>
-          <a href="/admin/articles/" data-route data-nav="articles">${icon("articles")}<span>文章管理</span></a>
-          <a href="/admin/categories/" data-route data-nav="categories">${icon("categories")}<span>分类管理</span></a>
-          <p class="nav-section-label">个人效率</p>
-          <a href="/admin/todos/" data-route data-nav="todos">${icon("todos")}<span>每日 Todo</span></a>
-          <p class="nav-section-label">运营分析</p>
-          <a href="/admin/analytics/" data-route data-nav="analytics">${icon("analytics")}<span>数据统计</span></a>
-        </nav>
-        <div class="sidebar-foot">
-          <a href="/" target="_blank" rel="noopener noreferrer">${icon("external")}<span>查看博客前台</span></a>
-          <button type="button" data-logout>${icon("logout")}<span>退出登录</span></button>
-        </div>
-      </aside>
-      <div class="admin-main">
-        <header class="topbar">
-          <button type="button" class="icon-button menu-button" data-open-nav aria-label="打开导航" aria-controls="adminSidebar" aria-expanded="false">${icon("menu")}</button>
-          <div class="page-heading">
-            <p id="pageDescription"></p>
-            <h1 id="pageTitle">管理后台</h1>
-          </div>
-          <button type="button" class="command-trigger" data-command-open aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">
-            ${icon("search", 16)}
-            <span>搜索文章或快速前往</span>
-            <kbd>⌘ K</kbd>
-          </button>
-          <div class="topbar-actions">
-            <button type="button" class="publish-indicator is-loading" data-publish-status title="点击刷新发布状态">
-              <span class="publish-indicator-dot" aria-hidden="true"></span>
-              <span data-publish-label>检查同步状态</span>
-            </button>
-            <a class="button button-primary button-sm topbar-create" href="/admin/articles/new/" data-route>${icon("plus", 16)}<span>新建文章</span></a>
-            <div class="user-chip">
-              <span class="user-avatar" aria-hidden="true">${escapeHtml(sessionUser(sessionInfo).slice(0, 1).toUpperCase())}</span>
-              <span>
-                <small>当前账号</small>
-                <strong>${escapeHtml(sessionUser(sessionInfo))}</strong>
-              </span>
-            </div>
-          </div>
-        </header>
-        <main id="pageContent" class="page-content" tabindex="-1"></main>
+      <header class="topbar">
+        <a class="brand" href="/admin/" data-route>
+          <img class="brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" />
+          阿辰的博客
+        </a>
+        <button class="icon-button" type="button" data-command-open aria-label="快速搜索" title="快速搜索 (⌘ / Ctrl + K)" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">
+          ${icon("search", 19)}
+        </button>
+        <details class="menu">
+          <summary>更多 ${icon("chevronDown", 14)}</summary>
+          <nav class="menu-items" aria-label="博客管理">
+            <a href="/admin/" data-route data-nav="articles">${icon("articles", 16)}文章列表</a>
+            <a href="/admin/categories/" data-route data-nav="categories">${icon("categories", 16)}分类管理</a>
+            <a href="/admin/analytics/" data-route data-nav="analytics">${icon("analytics", 16)}访问统计</a>
+            <a href="/" target="_blank" rel="noopener noreferrer">${icon("external", 16)}查看博客</a>
+            <button type="button" data-logout>${icon("logout", 16)}退出登录</button>
+          </nav>
+        </details>
+      </header>
+      <div class="sync-notice" role="status">
+        <button type="button" data-publish-status hidden></button>
       </div>
+      <main id="pageContent" class="page-content" tabindex="-1"></main>
       <dialog id="commandPalette" class="command-palette" aria-labelledby="commandPaletteTitle">
         <div class="command-card">
           <h2 id="commandPaletteTitle" class="sr-only">搜索文章或快速前往</h2>
@@ -284,28 +200,20 @@ function renderShell() {
   setupCommandPalette();
   app.removeEventListener("click", handleShellClick);
   app.addEventListener("click", handleShellClick);
-  setNavigationOpen(false);
-  if (!/^\/admin\/?$/.test(window.location.pathname)) refreshGlobalPublishStatus();
+  refreshGlobalPublishStatus();
   markBootComplete();
 }
 
-function setNavigationOpen(open, { restoreFocus = false } = {}) {
-  const sidebar = app.querySelector("#adminSidebar");
-  const trigger = app.querySelector("[data-open-nav]");
-  if (!sidebar || !trigger) return;
-  const mobile = window.matchMedia("(max-width: 900px)").matches;
-  const expanded = mobile && Boolean(open);
-  document.body.classList.toggle("nav-open", expanded);
-  trigger.setAttribute("aria-expanded", String(expanded));
-  if (mobile) {
-    sidebar.inert = !expanded;
-    sidebar.setAttribute("aria-hidden", String(!expanded));
-  } else {
-    sidebar.inert = false;
-    sidebar.removeAttribute("aria-hidden");
-  }
-  if (restoreFocus && mobile) trigger.focus({ preventScroll: true });
+function closeMenus(except = null) {
+  app.querySelectorAll("details.menu[open]").forEach((menu) => {
+    if (menu !== except) menu.open = false;
+  });
 }
+
+document.addEventListener("click", (event) => {
+  const menu = event.target.closest(".menu");
+  closeMenus(event.target.closest("button, a") ? null : menu);
+});
 
 function setupCommandPalette() {
   const dialog = app.querySelector("#commandPalette");
@@ -354,6 +262,7 @@ function openCommandPalette() {
   if (!dialog || !input) return;
   const otherDialog = document.querySelector("dialog[open]");
   if (otherDialog && otherDialog !== dialog) return;
+  closeMenus();
   if (!dialog.open) dialog.showModal();
   input.value = "";
   commandActiveIndex = 0;
@@ -469,45 +378,25 @@ function loadCommandPosts() {
   return commandLoadPromise;
 }
 
-function renderGlobalPublishStatus(target, status = {}) {
-  if (!target?.isConnected) return;
-  target.className = "publish-indicator";
-  if (status.error) {
-    target.classList.add("is-unknown");
-    target.dataset.state = "unknown";
-    target.querySelector("[data-publish-label]").textContent = "状态未知";
-    target.title = `${status.error}；点击重试`;
-  } else if (status.pending) {
-    target.classList.add("is-pending");
-    target.dataset.state = "pending";
-    target.querySelector("[data-publish-label]").textContent = `${status.count || 1} 个待推送`;
-    target.title = "有内容等待推送，点击查看";
-  } else {
-    target.classList.add("is-synced");
-    target.dataset.state = "synced";
-    target.querySelector("[data-publish-label]").textContent = "仓库已同步";
-    target.title = "Git 内容仓库已同步；这不代表线上部署完成。点击刷新";
-  }
-  target.disabled = false;
-}
-
-async function refreshGlobalPublishStatus(knownStatus = null) {
+async function refreshGlobalPublishStatus({ retry = false } = {}) {
   const target = app.querySelector("[data-publish-status]");
   if (!target) return;
-  if (knownStatus) {
-    renderGlobalPublishStatus(target, knownStatus);
-    return;
-  }
-  target.className = "publish-indicator is-loading";
-  target.dataset.state = "loading";
-  target.querySelector("[data-publish-label]").textContent = "检查同步状态";
   target.disabled = true;
   try {
-    const status = await api.publishStatus();
-    renderGlobalPublishStatus(target, status);
+    const status = retry ? await api.retryPublish() : await api.publishStatus();
+    if (!target.isConnected) return;
+    target.hidden = !status.pending;
+    target.textContent = status.pending ? `${status.count || 1} 个更改待推送 · 重试推送` : "";
+    target.dataset.state = status.pending ? "pending" : "synced";
+    if (retry && !status.pending) toast("已同步到远端仓库。");
   } catch (error) {
     if (error.name === "AbortError" || error.status === 401) return;
-    renderGlobalPublishStatus(target, { error: error.message || "无法检查发布状态。" });
+    target.hidden = false;
+    target.dataset.state = "unknown";
+    target.textContent = "无法确认同步状态 · 重新检查";
+    if (retry) toast(error.message || "推送失败。", "error");
+  } finally {
+    target.disabled = false;
   }
 }
 
@@ -518,11 +407,14 @@ async function handleShellClick(event) {
   }
   const publishIndicator = event.target.closest("[data-publish-status]");
   if (publishIndicator) {
-    if (publishIndicator.dataset.state === "pending" && window.location.pathname !== "/admin/") {
-      await navigate("/admin/");
-    } else {
-      refreshGlobalPublishStatus();
-    }
+    const retry = publishIndicator.dataset.state === "pending";
+    if (retry && !(await confirmAction({
+      title: "重试推送？",
+      message: "将已保存的更改推送到远端仓库，成功后会自动部署博客。",
+      confirmLabel: "重试推送",
+      danger: false,
+    }))) return;
+    await refreshGlobalPublishStatus({ retry });
     return;
   }
   const routeLink = event.target.closest("a[data-route]");
@@ -532,17 +424,11 @@ async function handleShellClick(event) {
     await navigate(`${routeLink.pathname}${routeLink.search}`);
     return;
   }
-  if (event.target.closest("[data-open-nav]")) {
-    setNavigationOpen(true);
-  }
-  if (event.target.closest("[data-close-nav]")) {
-    setNavigationOpen(false, { restoreFocus: true });
-  }
   if (event.target.closest("[data-logout]")) {
     if (!(await canLeave())) return;
     const confirmed = await confirmAction({
       title: "退出管理后台？",
-      message: "退出后需要重新输入管理员账号和密码。",
+      message: "退出后需要重新登录才能写作。",
       confirmLabel: "退出登录",
       danger: false,
     });
@@ -657,26 +543,25 @@ async function renderRoute(preparedRoute = null) {
   leaveGuard = null;
   const controller = new AbortController();
   pageController = controller;
-  setNavigationOpen(false);
+  closeMenus();
+  app.querySelector(".topbar").hidden = route?.section === "editor";
+  window.scrollTo(0, 0);
+  commandPosts = null;
   currentLocation = `${window.location.pathname}${window.location.search}`;
 
   if (!route) {
-    app.querySelector("#pageTitle").textContent = "页面不存在";
-    app.querySelector("#pageDescription").textContent = "404";
     document.title = "页面不存在 | 博客管理后台";
     content.innerHTML = `
       <section class="not-found">
         <p>404</p>
         <h2>没有找到这个管理页面</h2>
-        <a href="/admin/" class="button button-primary" data-route>返回仪表盘</a>
+        <a href="/admin/" class="button button-primary" data-route>返回文章列表</a>
       </section>
     `;
     updateNavigation(null);
     return;
   }
 
-  app.querySelector("#pageTitle").textContent = route.title;
-  app.querySelector("#pageDescription").textContent = route.description;
   document.title = `${route.title} | 博客管理后台`;
   updateNavigation(route);
   content.innerHTML = '<div class="page-loader"><span class="spinner"></span><span>正在加载页面…</span></div>';
@@ -692,12 +577,10 @@ async function renderRoute(preparedRoute = null) {
     setLeaveGuard(guard) {
       leaveGuard = typeof guard === "function" ? guard : null;
     },
-    setTitle(title, description) {
+    setTitle(title) {
       if (title) {
-        app.querySelector("#pageTitle").textContent = title;
         document.title = `${title} | 博客管理后台`;
       }
-      if (description) app.querySelector("#pageDescription").textContent = description;
     },
   };
 
@@ -717,7 +600,7 @@ async function renderRoute(preparedRoute = null) {
       return;
     }
     if (typeof cleanup === "function") pageCleanup = cleanup;
-    content.focus({ preventScroll: true });
+    if (!content.contains(document.activeElement)) content.focus({ preventScroll: true });
   } catch (error) {
     if (
       controller.signal.aborted
@@ -796,19 +679,18 @@ setUnauthorizedHandler(() => {
 });
 
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && document.body.classList.contains("nav-open")) {
-    event.preventDefault();
-    setNavigationOpen(false, { restoreFocus: true });
-    return;
+  if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+    const menu = app.querySelector("details.menu[open]");
+    if (menu) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+      return;
+    }
   }
   if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
   if (!app.querySelector("#commandPalette")) return;
   event.preventDefault();
   openCommandPalette();
-});
-
-window.matchMedia("(max-width: 900px)").addEventListener("change", () => {
-  setNavigationOpen(false);
 });
 
 window.addEventListener("popstate", async () => {
@@ -830,6 +712,9 @@ window.addEventListener("beforeunload", (event) => {
 async function bootstrap() {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+  if (/^\/admin\/todos\/?$/.test(window.location.pathname)) {
+    history.replaceState({}, "", "/admin/");
+  }
   const preparedRoute = prepareRoute(routeFor(window.location.pathname));
   try {
     const payload = await api.session(controller.signal);
@@ -839,7 +724,6 @@ async function bootstrap() {
       renderLogin();
       return;
     }
-    sessionInfo = payload;
     renderShell();
     await renderRoute(preparedRoute);
   } catch (error) {

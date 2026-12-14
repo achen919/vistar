@@ -7,7 +7,7 @@ import {
   slugify,
   today,
   unwrap,
-} from "../ui.js?v=20260907-admin-1";
+} from "../ui.js?v=20261214-admin-1";
 
 const ARTICLE_TEMPLATE_KEY = "vistar:article-template";
 const LOCAL_DRAFT_PREFIX = "vistar:local-draft:";
@@ -80,7 +80,7 @@ export async function renderEditor(context) {
       };
       version = postPayload.version ?? rawPost.version ?? null;
       originalSlug = rawPost.slug || originalSlug;
-      setTitle("编辑文章", `最后更新于 ${formatDate(post.updatedAt || post.date, Boolean(post.updatedAt))}`);
+      setTitle("编辑文章");
     } else if (duplicatedTemplate && typeof duplicatedTemplate === "object") {
       post = {
         ...post,
@@ -89,9 +89,9 @@ export async function renderEditor(context) {
         tags: Array.isArray(duplicatedTemplate.tags) ? duplicatedTemplate.tags : [],
         categories: Array.isArray(duplicatedTemplate.categories) ? duplicatedTemplate.categories : [],
       };
-      setTitle("复制文章", "已创建独立副本，保存前不会影响原文");
+      setTitle("复制文章");
     } else {
-      setTitle("新建文章", "撰写并发布新的博客内容");
+      setTitle("新建文章");
     }
   } catch (error) {
     if (error.name === "AbortError") return;
@@ -104,12 +104,12 @@ export async function renderEditor(context) {
     <form id="articleForm" class="editor-page" novalidate>
       <div class="editor-commandbar">
         <div class="editor-commandbar-status">
-          <a href="/admin/articles/" class="back-link" data-route>${icon("arrowLeft", 17)}返回文章列表</a>
-          <span id="saveState" class="save-state" aria-live="polite">所有更改均已保存</span>
+          <a href="/admin/articles/" class="back-link" data-route>${icon("arrowLeft", 17)}文章列表</a>
+          <span id="saveState" class="save-state" aria-live="polite">已保存</span>
         </div>
         <div class="editor-commandbar-actions">
-          <button type="button" class="button button-secondary" data-save="draft">保存草稿 <kbd>⌘S</kbd></button>
-          <button type="submit" class="button button-primary" data-save="publish">${editing && !post.draft ? "保存并发布" : "发布文章"}</button>
+          <button type="button" class="button button-secondary" data-save="draft">${post.draft ? "保存草稿" : "转为草稿"}</button>
+          <button type="button" class="button button-primary" data-save="publish">${editing && !post.draft ? "保存并发布" : "发布文章"}</button>
         </div>
       </div>
 
@@ -122,16 +122,17 @@ export async function renderEditor(context) {
         </div>
       </div>
 
-      <section class="panel editor-meta">
-        <label class="field">
-          <span class="field-label">文章标题</span>
-          <input class="editor-title-input" name="title" type="text" maxlength="200" value="${escapeHtml(post.title)}" placeholder="输入文章标题…" autocomplete="off" required />
-          <span class="field-error is-hidden" data-error-for="title"></span>
-        </label>
+      <label class="field">
+        <span class="sr-only">文章标题</span>
+        <input class="editor-title-input" name="title" type="text" maxlength="200" value="${escapeHtml(post.title)}" placeholder="文章标题" autocomplete="off" required />
+        <span class="field-error is-hidden" data-error-for="title"></span>
+      </label>
+      <details class="editor-meta">
+        <summary>${icon("chevronDown", 16)}分类与发布设置<span data-selected-categories></span></summary>
         <div class="editor-meta-fields">
           <label class="field">
-            <span class="field-label">Slug <small>文章 URL 标识</small></span>
-            <input name="slug" type="text" maxlength="160" value="${escapeHtml(post.slug)}" placeholder="backend-cache-design" autocomplete="off" required />
+            <span class="field-label">文章网址 <small>Slug</small></span>
+            <input name="slug" type="text" maxlength="160" value="${escapeHtml(post.slug)}" placeholder="根据标题自动生成" autocomplete="off" required />
             <span class="field-error is-hidden" data-error-for="slug"></span>
           </label>
           <label class="field">
@@ -152,40 +153,33 @@ export async function renderEditor(context) {
                 <input type="checkbox" name="categories" value="${escapeHtml(category.name)}" ${post.categories.includes(category.name) ? "checked" : ""} />
                 <span>${escapeHtml(category.name)}</span>
               </label>
-            `).join("") || '<p class="text-muted">暂无可用分类，请先到分类管理中新增。</p>'}
+            `).join("") || '<p class="text-muted">暂无分类，请先到<a class="back-link" href="/admin/categories/" data-route>分类管理</a>中新增。</p>'}
           </div>
           <span class="field-error is-hidden" data-error-for="categories"></span>
         </div>
-      </section>
+      </details>
 
-      <div class="editor-view-switch" role="group" aria-label="编辑器视图">
-        <button type="button" data-editor-view="write" aria-pressed="false">写作</button>
-        <button type="button" data-editor-view="split" aria-pressed="true">分栏</button>
-        <button type="button" data-editor-view="preview" aria-pressed="false">预览</button>
+      <div class="editor-toolbar">
+        <div class="editor-view-switch" role="group" aria-label="编辑器视图">
+          <button type="button" data-editor-view="write">写作</button>
+          <button type="button" data-editor-view="split">分栏</button>
+          <button type="button" data-editor-view="preview">预览</button>
+        </div>
+        <span id="wordCount" class="editor-counter"></span>
+        <button type="button" class="button button-ghost button-sm" data-insert-image>
+          ${icon("image", 16)}插入图片
+        </button>
       </div>
 
-      <section class="editor-workspace" data-editor-view="split">
-        <div class="panel editor-area">
-          <div class="panel-header">
-            <div><h2>Markdown 正文</h2><p>支持标题、列表、引用、链接、图片与代码块</p></div>
-            <div class="editor-header-actions">
-              <span id="wordCount" class="editor-counter">0 字 · 约 1 分钟</span>
-              <button type="button" class="button button-secondary button-sm" data-insert-image>
-                ${icon("image", 16)}插入图片
-              </button>
-            </div>
-          </div>
+      <section class="editor-workspace" data-editor-view="write">
+        <div class="editor-area">
           <label>
-            <span class="is-hidden">Markdown 正文</span>
-            <textarea name="content" spellcheck="false" placeholder="从这里开始写作…" required>${escapeHtml(post.content)}</textarea>
+            <span class="sr-only">Markdown 正文</span>
+            <textarea name="content" spellcheck="false" placeholder="开始写作，支持 Markdown…" required>${escapeHtml(post.content)}</textarea>
           </label>
           <span class="field-error is-hidden" data-error-for="content"></span>
         </div>
-        <div class="panel preview-area">
-          <div class="panel-header">
-            <div><h2>实时预览</h2><p>预览仅用于辅助写作</p></div>
-            <span class="badge badge-primary">实时</span>
-          </div>
+        <div class="preview-area">
           <article id="markdownPreview" class="markdown-preview"></article>
         </div>
       </section>
@@ -259,7 +253,8 @@ export async function renderEditor(context) {
   const wordCount = container.querySelector("#wordCount");
   const alertBox = container.querySelector("#editorAlert");
   const workspace = container.querySelector(".editor-workspace");
-  const viewButtons = [...container.querySelectorAll("[data-editor-view]")];
+  const settings = form.querySelector(".editor-meta");
+  const viewButtons = [...form.querySelectorAll("button[data-editor-view]")];
   const localDraftNotice = container.querySelector("[data-local-draft-notice]");
   const localDraftTime = container.querySelector("[data-local-draft-time]");
   const imageDialog = container.querySelector("#imageUploadDialog");
@@ -319,17 +314,21 @@ export async function renderEditor(context) {
   }
 
   function syncDirtyState() {
-    const dirty = isDirty();
+    const current = collectPost();
+    form.querySelector("[data-selected-categories]").textContent = current.categories.join("、");
+    const dirty = JSON.stringify(current) !== baseline;
     saveState.textContent = dirty
-      ? (localBackupSavedAt ? "更改已备份到此浏览器" : "有尚未保存的更改")
-      : "所有更改均已保存";
+      ? (localBackupSavedAt ? "已备份到本机" : "未保存")
+      : editing ? "已保存" : "新草稿";
     saveState.classList.toggle("dirty", dirty);
     setLeaveGuard(dirty
       ? () => {
         writeLocalDraft();
         return confirm({
           title: "离开编辑页面？",
-          message: "更改尚未提交到服务器，但已自动备份在当前浏览器中，稍后可以恢复。",
+          message: localBackupSavedAt
+            ? "更改已备份在当前浏览器中，稍后可以恢复。"
+            : "本地备份失败，离开会丢失尚未保存的更改。",
           confirmLabel: "暂时离开",
           danger: false,
         });
@@ -339,10 +338,10 @@ export async function renderEditor(context) {
 
   function updatePreview() {
     const text = contentInput.value;
-    preview.innerHTML = renderMarkdown(text);
+    if (workspace.dataset.editorView !== "write") preview.innerHTML = renderMarkdown(text);
     const characters = text.replace(/\s/g, "").length;
     const minutes = Math.max(1, Math.ceil(characters / 400));
-    wordCount.textContent = `${characters} 字 · 约 ${minutes} 分钟`;
+    wordCount.textContent = characters ? `${characters} 字 · 约 ${minutes} 分钟` : "0 字";
   }
 
   function removeLocalDraft(key = localBackupKey) {
@@ -417,7 +416,6 @@ export async function renderEditor(context) {
       checkbox.checked = Array.isArray(saved.categories) && saved.categories.includes(checkbox.value);
     });
     contentInput.value = saved.content || "";
-    post.draft = saved.draft !== false;
     slugTouched = Boolean(slugInput.value);
     localBackupSavedAt = Date.parse(recoverableLocalDraft.savedAt) || Date.now();
     hideLocalDraftNotice();
@@ -431,6 +429,7 @@ export async function renderEditor(context) {
   function setEditorView(view) {
     if (!workspace || !["write", "split", "preview"].includes(view)) return;
     workspace.dataset.editorView = view;
+    updatePreview();
     viewButtons.forEach((button) => {
       const active = button.dataset.editorView === view;
       button.classList.toggle("active", active);
@@ -600,6 +599,7 @@ export async function renderEditor(context) {
       closeImageDialog();
     } catch (error) {
       if (error.name === "AbortError") return;
+      if (error.payload?.code === "publish_pending") refreshPublishStatus?.();
       setImageError(error.message || "图片上传失败，请稍后重试。");
       toast(error.message || "图片上传失败，请稍后重试。", "error");
     } finally {
@@ -629,6 +629,8 @@ export async function renderEditor(context) {
       error.textContent = message;
       error.classList.remove("is-hidden");
     }
+    if (settings.contains(error)) settings.open = true;
+    if (field === "content" && workspace.dataset.editorView === "preview") setEditorView("write");
     form.elements[field]?.classList?.add("input-error");
   }
 
@@ -671,15 +673,44 @@ export async function renderEditor(context) {
 
   function setSavingState(active, asDraft = post.draft) {
     saving = active;
+    // Keep the form values available to FormData during an in-flight save.
+    form.querySelectorAll("input, textarea, [data-restore-local-draft]").forEach((field) => {
+      field.inert = active;
+    });
     form.querySelectorAll("[data-save]").forEach((button) => {
       button.disabled = active;
     });
     form.querySelector("[data-insert-image]").disabled = active;
-    if (active) saveState.textContent = asDraft ? "正在保存草稿…" : "正在保存并发布…";
+    if (active) {
+      window.clearTimeout(localBackupTimer);
+      if (isDirty()) writeLocalDraft();
+      saveState.textContent = asDraft ? "正在保存草稿…" : "正在保存并发布…";
+    }
+  }
+
+  async function submitPost(payload) {
+    try {
+      const result = editing
+        ? await api.updatePost(originalSlug, payload, signal)
+        : await api.createPost(payload, signal);
+      return { savedPost: result.post || result, version: result.version, pending: false };
+    } catch (error) {
+      if (error.payload?.code !== "publish_pending") throw error;
+      // The queue may contain this write or an earlier one. Only mark this
+      // form saved if the server checkout already has the submitted content.
+      const result = await api.post(payload.slug, signal).catch(() => null);
+      if (signal.aborted) throw signal.reason;
+      const savedPost = result?.post || result;
+      if (!savedPost || savedPost.content?.trim() !== payload.content.trim()
+          || !["slug", "title", "date", "draft", "categories", "tags"].every(
+            (field) => JSON.stringify(savedPost[field]) === JSON.stringify(payload[field]),
+          )) throw error;
+      return { savedPost, pending: true };
+    }
   }
 
   async function save(asDraft) {
-    if (saving) return;
+    if (saving || document.querySelector("dialog[open]")) return;
     if (asDraft && post.draft === false) {
       const accepted = await confirm({
         title: "将文章转为草稿？",
@@ -689,13 +720,13 @@ export async function renderEditor(context) {
       });
       if (!accepted) return;
     }
-    const previousDraft = post.draft;
-    post.draft = asDraft;
     const payload = collectPost();
     payload.draft = asDraft;
     if (!validate(payload)) {
-      post.draft = previousDraft;
-      form.querySelector(".input-error")?.focus();
+      const invalid = form.querySelector(".input-error, .field-error:not(.is-hidden)");
+      invalid?.scrollIntoView({ block: "center" });
+      const target = invalid?.matches("input, textarea") ? invalid : form.querySelector('[name="categories"]');
+      target?.focus({ preventScroll: true });
       return;
     }
     if (editing) payload.version = version;
@@ -703,22 +734,11 @@ export async function renderEditor(context) {
     setSavingState(true, asDraft);
     try {
       const previousLocalBackupKey = localBackupKey;
-      const result = editing
-        ? await api.updatePost(originalSlug, payload, signal)
-        : await api.createPost(payload, signal);
-      const savedPost = result.post || result;
-      version = result.version ?? savedPost.version ?? version;
+      const { savedPost, version: savedVersion, pending } = await submitPost(payload);
+      version = savedVersion ?? savedPost.version ?? version;
       originalSlug = savedPost.slug || payload.slug;
       post = { ...post, ...payload, ...savedPost, draft: asDraft };
-      baseline = JSON.stringify({
-        slug: originalSlug,
-        title: post.title,
-        date: post.date,
-        draft: post.draft,
-        tags: post.tags || [],
-        categories: post.categories || [],
-        content: post.content || "",
-      });
+      baseline = snapshot();
       window.clearTimeout(localBackupTimer);
       localBackupTimer = null;
       removeLocalDraft(previousLocalBackupKey);
@@ -728,22 +748,27 @@ export async function renderEditor(context) {
       duplicatedTemplate = null;
       hideLocalDraftNotice();
       setLeaveGuard(null);
+      form.querySelector('[data-save="draft"]').textContent = asDraft ? "保存草稿" : "转为草稿";
       form.querySelector('[data-save="publish"]').textContent = asDraft ? "发布文章" : "保存并发布";
-      toast(asDraft ? "草稿已保存。" : "文章已发布。");
+      if (pending) toast("文章已保存到服务器，请重试推送。", "error");
+      else toast(asDraft ? "草稿已保存。" : "文章已提交发布。");
       refreshPublishStatus?.();
 
       const nextUrl = `/admin/articles/edit/?slug=${encodeURIComponent(originalSlug)}`;
       if (!editing || window.location.search !== `?slug=${encodeURIComponent(originalSlug)}`) {
         await navigate(nextUrl, { replace: true, force: true });
       } else {
-        saveState.textContent = "所有更改均已保存";
+        saveState.textContent = "已保存";
         saveState.classList.remove("dirty");
-        setTitle("编辑文章", `最后保存于 ${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`);
+        setTitle("编辑文章");
       }
     } catch (error) {
       if (error.name === "AbortError") return;
-      post.draft = previousDraft;
-      const message = error.status === 409
+      if (error.payload?.code === "slug_conflict") {
+        showFieldError("slug", error.message);
+        slugInput.focus();
+      }
+      const message = error.payload?.code === "version_conflict"
         ? "文章已被其他会话修改，请刷新页面后重新编辑。"
         : error.message;
       if (error.payload?.code === "publish_pending") refreshPublishStatus?.();
@@ -772,6 +797,12 @@ export async function renderEditor(context) {
     if (isDirty()) writeLocalDraft();
   }
 
+  titleInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.metaKey || event.ctrlKey) return;
+    event.preventDefault();
+    if (workspace.dataset.editorView === "preview") setEditorView("write");
+    contentInput.focus();
+  });
   titleInput.addEventListener("input", () => {
     if (!slugTouched) slugInput.value = slugify(titleInput.value);
   });
@@ -781,19 +812,17 @@ export async function renderEditor(context) {
   ["click", "keyup", "select"].forEach((eventName) => {
     contentInput.addEventListener(eventName, rememberInsertionRange);
   });
-  form.addEventListener("input", () => {
-    updatePreview();
+  form.addEventListener("input", (event) => {
+    if (event.target === contentInput) updatePreview();
+    const error = form.querySelector(`[data-error-for="${event.target.name}"]`);
+    error?.classList.add("is-hidden");
+    event.target.classList.remove("input-error");
+    localBackupSavedAt = 0;
     syncDirtyState();
     scheduleLocalDraft();
   });
-  form.addEventListener("change", () => {
-    syncDirtyState();
-    scheduleLocalDraft();
-  });
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    save(false);
-  });
+  form.addEventListener("submit", (event) => event.preventDefault());
+  form.querySelector('[data-save="publish"]').addEventListener("click", () => save(false));
   form.querySelector('[data-save="draft"]').addEventListener("click", () => save(true));
   viewButtons.forEach((button) => {
     button.addEventListener("click", () => setEditorView(button.dataset.editorView));
@@ -824,7 +853,6 @@ export async function renderEditor(context) {
   window.addEventListener("keydown", handleEditorShortcut);
   window.addEventListener("pagehide", persistLocalDraftOnPageHide);
 
-  updatePreview();
   baseline = duplicatedTemplate
     ? JSON.stringify({
       slug: "",
@@ -836,10 +864,13 @@ export async function renderEditor(context) {
       content: "",
     })
     : snapshot();
-  setEditorView(window.matchMedia("(max-width: 900px)").matches ? "write" : "split");
+  setEditorView("write");
   syncDirtyState();
   showLocalDraftNotice();
   if (duplicatedTemplate) scheduleLocalDraft();
+  if (!editing && !recoverableLocalDraft && !window.matchMedia("(pointer: coarse)").matches) {
+    titleInput.focus({ preventScroll: true });
+  }
 
   return () => {
     if (isDirty()) writeLocalDraft();

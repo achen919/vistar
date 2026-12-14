@@ -6,11 +6,9 @@ import {
   formatNumber,
   icon,
   loadingState,
-  renderTags,
-  statusBadge,
   today,
   unwrap,
-} from "../ui.js?v=20260907-admin-1";
+} from "../ui.js?v=20261214-admin-1";
 
 const ARTICLE_TEMPLATE_KEY = "vistar:article-template";
 
@@ -26,51 +24,49 @@ export async function renderArticles(context) {
   let applyInitialCategory = true;
 
   container.innerHTML = `
-    <section class="page-section">
-      <div class="page-toolbar">
-        <div class="section-header">
-          <div>
-            <h2>全部文章</h2>
-            <p id="articleCount">正在读取文章列表…</p>
-          </div>
-        </div>
-        <div class="toolbar-actions">
-          <button type="button" class="button button-secondary" data-refresh title="重新读取文章列表">${icon("refresh", 16)}刷新</button>
-          <a href="/admin/articles/new/" class="button button-primary" data-route>${icon("plus", 17)}新建文章</a>
-        </div>
+    <section class="articles-page">
+      <div class="articles-heading">
+        <h1>我的文章</h1>
+        <a href="/admin/articles/new/" class="button button-primary" data-route>${icon("edit", 17)}写文章</a>
       </div>
-      <div class="content-status-tabs" role="group" aria-label="按文章状态筛选">
-        <button type="button" class="${activeStatus === "all" ? "active" : ""}" data-status-filter="all" aria-pressed="${activeStatus === "all"}">全部 <span data-status-count="all">0</span></button>
-        <button type="button" class="${activeStatus === "published" ? "active" : ""}" data-status-filter="published" aria-pressed="${activeStatus === "published"}">已发布 <span data-status-count="published">0</span></button>
-        <button type="button" class="${activeStatus === "draft" ? "active" : ""}" data-status-filter="draft" aria-pressed="${activeStatus === "draft"}">草稿 <span data-status-count="draft">0</span></button>
-      </div>
-      <section class="panel">
-        <div class="panel-header filter-bar">
-          <div class="filter-group">
-            <div class="search-box">
-              ${icon("search", 17)}
-              <label class="sr-only" for="articleSearch">搜索文章</label>
-              <input id="articleSearch" type="search" placeholder="搜索标题、slug、分类或标签…" data-search />
-              <button type="button" class="search-clear is-hidden" data-clear-search aria-label="清除搜索">${icon("close", 14)}</button>
-            </div>
-            <select data-category aria-label="按分类筛选">
-              <option value="all">全部分类</option>
-            </select>
-            <select data-sort aria-label="文章排序方式">
-              <option value="updated-desc">最近更新</option>
-              <option value="date-desc">发布日期</option>
-              <option value="words-desc">字数最多</option>
-              <option value="title-asc">标题 A–Z</option>
-            </select>
-            <button type="button" class="button button-ghost button-sm is-hidden" data-clear-filters>清除筛选</button>
-          </div>
+      <div class="articles-tools">
+        <div class="content-status-tabs" role="group" aria-label="按文章状态筛选">
+          <button type="button" class="${activeStatus === "all" ? "active" : ""}" data-status-filter="all" aria-pressed="${activeStatus === "all"}">全部 <span data-status-count="all">0</span></button>
+          <button type="button" class="${activeStatus === "published" ? "active" : ""}" data-status-filter="published" aria-pressed="${activeStatus === "published"}">已发布 <span data-status-count="published">0</span></button>
+          <button type="button" class="${activeStatus === "draft" ? "active" : ""}" data-status-filter="draft" aria-pressed="${activeStatus === "draft"}">草稿 <span data-status-count="draft">0</span></button>
         </div>
-        <div id="articleTable">${loadingState("正在加载文章…")}</div>
-      </section>
+        <div class="search-box">
+          ${icon("search", 17)}
+          <label class="sr-only" for="articleSearch">搜索文章</label>
+          <input id="articleSearch" type="search" placeholder="搜索文章…" data-search />
+          <button type="button" class="search-clear is-hidden" data-clear-search aria-label="清除搜索">${icon("close", 14)}</button>
+        </div>
+        <details class="menu filter-menu">
+          <summary>${icon("categories", 16)}<span data-filter-label>筛选</span>${icon("chevronDown", 14)}</summary>
+          <div class="menu-items">
+            <label class="field">分类
+              <select data-category aria-label="按分类筛选">
+                <option value="all">全部分类</option>
+              </select>
+            </label>
+            <label class="field">排序
+              <select data-sort aria-label="文章排序方式">
+                <option value="updated-desc">最近更新</option>
+                <option value="date-desc">发布日期</option>
+                <option value="words-desc">字数最多</option>
+                <option value="title-asc">标题 A–Z</option>
+              </select>
+            </label>
+            <button type="button" class="is-hidden" data-clear-filters>清除筛选</button>
+          </div>
+        </details>
+      </div>
+      <span id="articleCount" class="sr-only" role="status"></span>
+      <div id="articleList">${loadingState("正在加载文章…")}</div>
     </section>
   `;
 
-  const tableTarget = container.querySelector("#articleTable");
+  const listTarget = container.querySelector("#articleList");
   const searchInput = container.querySelector("[data-search]");
   const categorySelect = container.querySelector("[data-category]");
   const sortSelect = container.querySelector("[data-sort]");
@@ -87,7 +83,7 @@ export async function renderArticles(context) {
     if (categorySelect.value !== "all") params.set("category", categorySelect.value);
     if (sortSelect.value !== "updated-desc") params.set("sort", sortSelect.value);
     const suffix = params.size ? `?${params}` : "";
-    history.replaceState(history.state, "", `/admin/articles/${suffix}`);
+    history.replaceState(history.state, "", `${window.location.pathname}${suffix}`);
   }
 
   function filterPosts() {
@@ -119,60 +115,53 @@ export async function renderArticles(context) {
       "is-hidden",
       !query && activeStatus === "all" && category === "all" && sortSelect.value === "updated-desc",
     );
+    container.querySelector("[data-filter-label]").textContent =
+      category !== "all" ? category : sortSelect.value !== "updated-desc" ? sortSelect.selectedOptions[0].text : "筛选";
     syncFilterUrl();
-    renderTable();
+    renderList();
   }
 
-  function renderTable() {
+  function renderList() {
     container.querySelector("#articleCount").textContent = filteredPosts.length === posts.length
       ? `共 ${posts.length} 篇文章`
       : `筛选出 ${filteredPosts.length} / ${posts.length} 篇文章`;
     if (!filteredPosts.length) {
-      tableTarget.innerHTML = emptyState(
+      listTarget.innerHTML = emptyState(
         posts.length ? "没有匹配的文章" : "还没有文章",
-        posts.length ? "尝试更换搜索词或筛选条件。" : "新建第一篇内容，开始维护你的博客。",
-        posts.length ? "" : '<a href="/admin/articles/new/" class="button button-primary button-sm" data-route>新建文章</a>',
+        posts.length ? "尝试更换搜索词或筛选条件。" : "点击「写文章」，开始你的第一篇博客。",
+        posts.length ? '<button type="button" class="button button-secondary button-sm" data-reset>清除筛选</button>' : "",
       );
       return;
     }
-    tableTarget.innerHTML = `
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>文章</th>
-              <th>状态</th>
-              <th>分类</th>
-              <th>篇幅</th>
-              <th>更新日期</th>
-              <th aria-label="操作"></th>
-            </tr>
-          </thead>
-          <tbody>
-            ${filteredPosts.map((post) => `
-              <tr data-post-slug="${escapeHtml(post.slug)}">
-                <td data-label="文章">
-                  <a class="table-title" href="/admin/articles/edit/?slug=${encodeURIComponent(post.slug)}" data-route>${escapeHtml(post.title || "未命名文章")}</a>
-                  <span class="table-subtitle">${escapeHtml(post.slug || "")}${Array.isArray(post.tags) && post.tags.length ? ` · ${escapeHtml(post.tags.slice(0, 2).join(" / "))}` : ""}</span>
-                </td>
-                <td data-label="状态">${statusBadge(Boolean(post.draft))}</td>
-                <td data-label="分类">${renderTags(post.categories)}</td>
-                <td data-label="篇幅"><span class="reading-length"><strong>${formatNumber(post.wordCount)}</strong> 字<small>约 ${readingMinutes(post.wordCount)} 分钟</small></span></td>
-                <td data-label="更新日期">${escapeHtml(formatDate(post.updatedAt || post.date, Boolean(post.updatedAt)))}</td>
-                <td data-label="操作">
-                  <div class="table-actions">
-                    ${post.draft ? "" : `<a class="icon-button" href="/posts/${encodeURIComponent(post.slug)}/" target="_blank" rel="noopener noreferrer" aria-label="查看 ${escapeHtml(post.title || post.slug)}" title="查看前台">${icon("external", 16)}</a>`}
-                    <button type="button" class="icon-button" data-duplicate="${escapeHtml(post.slug)}" aria-label="复制 ${escapeHtml(post.title || post.slug)}" title="复制为新草稿">${icon("copy", 16)}</button>
-                    <a class="icon-button" href="/admin/articles/edit/?slug=${encodeURIComponent(post.slug)}" data-route aria-label="编辑 ${escapeHtml(post.title || post.slug)}">${icon("edit", 16)}</a>
-                    <button type="button" class="icon-button" data-delete="${escapeHtml(post.slug)}" aria-label="删除 ${escapeHtml(post.title || post.slug)}">${icon("trash", 16)}</button>
-                  </div>
-                </td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
-    `;
+    listTarget.innerHTML = filteredPosts.map((post) => {
+      const title = escapeHtml(post.title || post.slug || "未命名文章");
+      const slug = encodeURIComponent(post.slug);
+      const meta = [
+        formatDate(post.updatedAt || post.date),
+        ...(post.categories || []),
+        `${formatNumber(post.wordCount)} 字`,
+      ];
+      return `
+        <article class="post-row" data-post-slug="${escapeHtml(post.slug)}">
+          <a class="post-link" href="/admin/articles/edit/?slug=${slug}" data-route>
+            <h2>${title}</h2>
+            <div class="post-meta">
+              ${post.draft ? '<span class="draft-mark">草稿</span>' : '<span class="sr-only">已发布</span>'}
+              ${escapeHtml(meta.join(" · "))}
+            </div>
+          </a>
+          <details class="menu">
+            <summary aria-label="${title} 的更多操作">${icon("more")}</summary>
+            <div class="menu-items">
+              <a href="/admin/articles/edit/?slug=${slug}" data-route>${icon("edit", 16)}编辑</a>
+              ${post.draft ? "" : `<a href="/posts/${slug}/" target="_blank" rel="noopener noreferrer">${icon("external", 16)}查看原文</a>`}
+              <button type="button" data-duplicate="${escapeHtml(post.slug)}">${icon("copy", 16)}复制为草稿</button>
+              <button type="button" data-delete="${escapeHtml(post.slug)}">${icon("trash", 16)}删除文章</button>
+            </div>
+          </details>
+        </article>
+      `;
+    }).join("");
   }
 
   function renderStatusCounts() {
@@ -204,13 +193,12 @@ export async function renderArticles(context) {
   }
 
   async function load() {
-    tableTarget.innerHTML = loadingState("正在加载文章…");
+    listTarget.innerHTML = loadingState("正在加载文章…");
     try {
       const payload = await api.posts(signal);
       if (signal.aborted) return;
       const collection = unwrap(payload, "posts", []);
       posts = Array.isArray(collection) ? collection : [];
-      posts.sort((a, b) => String(b.updatedAt || b.date || "").localeCompare(String(a.updatedAt || a.date || "")));
       renderStatusCounts();
       renderCategoryOptions();
       if (applyInitialCategory && [...categorySelect.options].some((option) => option.value === initialCategory)) {
@@ -220,8 +208,8 @@ export async function renderArticles(context) {
       filterPosts();
     } catch (error) {
       if (error.name === "AbortError") return;
-      tableTarget.innerHTML = errorState(error.message);
-      tableTarget.querySelector("[data-retry]")?.addEventListener("click", load, { once: true });
+      listTarget.innerHTML = errorState(error.message);
+      listTarget.querySelector("[data-retry]")?.addEventListener("click", load, { once: true });
     }
   }
 
@@ -245,7 +233,8 @@ export async function renderArticles(context) {
       toast("文章已删除。");
     } catch (error) {
       if (error.name === "AbortError") return;
-      const message = error.status === 409
+      if (error.payload?.code === "publish_pending") context.refreshPublishStatus();
+      const message = error.status === 409 && error.payload?.code !== "publish_pending"
         ? "文章已被其他会话修改，请刷新列表后重试。"
         : error.message;
       toast(message, "error");
@@ -320,8 +309,8 @@ export async function renderArticles(context) {
     });
     filterPosts();
   });
-  container.querySelector("[data-refresh]").addEventListener("click", load);
-  tableTarget.addEventListener("click", (event) => {
+  listTarget.addEventListener("click", (event) => {
+    if (event.target.closest("[data-reset]")) clearFilters();
     const deleteButton = event.target.closest("[data-delete]");
     if (deleteButton) deletePost(deleteButton.dataset.delete);
     const duplicateButton = event.target.closest("[data-duplicate]");
@@ -331,9 +320,4 @@ export async function renderArticles(context) {
 
   await load();
   return () => window.removeEventListener("keydown", focusSearchShortcut);
-}
-
-function readingMinutes(wordCount) {
-  const words = Number(wordCount) || 0;
-  return Math.max(1, Math.ceil(words / 400));
 }

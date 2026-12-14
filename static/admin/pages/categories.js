@@ -5,7 +5,7 @@ import {
   formatNumber,
   icon,
   loadingState,
-} from "../ui.js?v=20260907-admin-1";
+} from "../ui.js?v=20261214-admin-1";
 
 export async function renderCategories(context) {
   const { api, container, signal, confirm, toast, setLeaveGuard } = context;
@@ -291,10 +291,12 @@ export async function renderCategories(context) {
       toast("分类与排序已保存。");
     } catch (error) {
       if (error.name === "AbortError") return;
-      const usageConflict = error.status === 409 && /使用|引用|文章|迁移/.test(error.message || "");
+      const pending = error.payload?.code === "publish_pending";
+      if (pending) context.refreshPublishStatus();
+      const usageConflict = !pending && error.status === 409 && /使用|引用|文章|迁移/.test(error.message || "");
       const message = usageConflict
         ? `${error.message} 请先迁移相关文章后重试。`
-        : error.status === 409
+        : error.payload?.code === "version_conflict"
           ? "分类已被其他会话修改，请刷新后重试。"
           : error.message;
       alertBox.textContent = message;

@@ -66,21 +66,22 @@ short-lived signed session cookie rather than browser-level HTTP Basic Auth.
 The API listens only on `127.0.0.1:18080` and also enforces its own
 authentication, CSRF token, same-origin checks, login throttling, and audit log.
 
-The console is split into task-focused routes:
+The console opens directly on the article list at `/admin/` or
+`/admin/articles/`. Search, sort and filter by publication status or category.
+Click an article to edit it, or use its menu to view, duplicate or delete it.
 
-- `/admin/` - overview, recent posts, and traffic summary.
-- `/admin/articles/` - searchable article list with create, edit, draft, and delete actions.
-- `/admin/articles/new/` - focused Markdown authoring page with authenticated image upload.
-- `/admin/categories/` - category CRUD and persisted drag ordering.
-- `/admin/todos/` - single-date and recurring Todo CRUD, weekday/end-date rules,
-  per-occurrence completion tracking, and daily completion statistics.
-- `/admin/analytics/` - PV/UV trends, popular pages, and referring sites.
+- `/admin/articles/new/` opens the Markdown editor in writing mode. Press Enter
+  in the title to start writing. Expand the publication settings for categories,
+  URL slug, date and tags. Split view, preview and image upload remain available.
+- The More menu links to category management at `/admin/categories/`, traffic
+  analytics at `/admin/analytics/`, the public blog and logout.
+- Old `/admin/todos/` bookmarks return to the article list. The console no
+  longer loads Todo data. Existing state, APIs and backups are preserved.
 
-The shell also includes a `Command/Ctrl + K` article and navigation search,
-visible Git push-queue status with self-service retry, mobile-friendly article
-cards, and filter state preserved in the URL. The editor keeps a seven-day
-browser-local recovery copy between server saves; this is intentionally local
-because every server write validates Hugo and creates a Git commit.
+Command/Ctrl + K opens quick search. The console shows a retry action when
+content is waiting to be pushed. The editor keeps a seven-day browser-local
+recovery copy between server saves. Each server save validates Hugo and
+creates a Git commit when content changes.
 
 Article editing and category editing are independent. Category responses and
 article details include versions, so a stale browser tab receives a conflict
