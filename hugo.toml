@@ -100,6 +100,11 @@ theme = 'PaperMod'
   name = "阅读-经营未来"
   description = "李明博自传"
 
+[[params.blogCategories]]
+  id = "cat-69ff5e06f88aef16"
+  name = "游记-哈萨克斯坦"
+  description = ""
+
 [[params.socialIcons]]
   name = 'github'
   url = 'https://github.com/'
