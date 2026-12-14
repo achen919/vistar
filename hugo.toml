@@ -105,6 +105,11 @@ theme = 'PaperMod'
   name = "游记-哈萨克斯坦"
   description = ""
 
+[[params.blogCategories]]
+  id = "cat-0cd9c858a796ae08"
+  name = "游记-乌兹别克斯坦"
+  description = ""
+
 [[params.socialIcons]]
   name = 'github'
   url = 'https://github.com/'
