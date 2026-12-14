@@ -6,7 +6,7 @@ import {
   icon,
   loadingState,
   renderTrendChart,
-} from "../ui.js?v=20261214-admin-2";
+} from "../ui.js?v=20261214-admin-3";
 
 export async function renderAnalytics(context) {
   const { api, container, signal } = context;

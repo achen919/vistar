@@ -7,7 +7,7 @@ import {
   slugify,
   today,
   unwrap,
-} from "../ui.js?v=20261214-admin-2";
+} from "../ui.js?v=20261214-admin-3";
 
 const ARTICLE_TEMPLATE_KEY = "vistar:article-template";
 const LOCAL_DRAFT_PREFIX = "vistar:local-draft:";

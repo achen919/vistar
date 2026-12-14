@@ -66,15 +66,17 @@ short-lived signed session cookie rather than browser-level HTTP Basic Auth.
 The API listens only on `127.0.0.1:18080` and also enforces its own
 authentication, CSRF token, same-origin checks, login throttling, and audit log.
 
-The console opens directly on the article list at `/admin/` or
-`/admin/articles/`. Search, sort and filter by publication status or category.
+The dashboard at `/admin/` shows today’s traffic, a seven-day PV/UV trend,
+recent articles and shortcuts to drafts and writing. The top navigation links
+to `/admin/analytics/` for full statistics and `/admin/articles/` for the
+searchable article list. Sort and filter by publication status or category.
 Click an article to edit it, or use its menu to view, duplicate or delete it.
 
 - `/admin/articles/new/` opens the Markdown editor in writing mode. Press Enter
   in the title to start writing. Expand the publication settings for categories,
   URL slug, date and tags. Split view, preview and image upload remain available.
-- The More menu links to category management at `/admin/categories/`, traffic
-  analytics at `/admin/analytics/`, the public blog and logout.
+- The More menu links to category management at `/admin/categories/`, the
+  public blog and logout.
 - Old `/admin/todos/` bookmarks return to the article list. The console no
   longer loads Todo data. Existing state, APIs and backups are preserved.
 

@@ -3,10 +3,10 @@ import {
   ApiError,
   clearCsrfToken,
   setUnauthorizedHandler,
-} from "./api.js?v=20261214-admin-2";
-import { escapeHtml, icon } from "./ui.js?v=20261214-admin-2";
+} from "./api.js?v=20261214-admin-3";
+import { escapeHtml, icon } from "./ui.js?v=20261214-admin-3";
 
-const ASSET_VERSION = "20261214-admin-2";
+const ASSET_VERSION = "20261214-admin-3";
 const ASSET_VERSION_TIMEOUT_MS = 10_000;
 const ASSET_VERSION_CACHE_MS = 5 * 60 * 1000;
 const app = document.querySelector("#app");
@@ -15,44 +15,52 @@ const toastRegion = document.querySelector("#toastRegion");
 
 const routes = [
   {
-    match: /^\/admin(?:\/articles)?\/?$/,
+    match: /^\/admin\/?$/,
+    section: "dashboard",
+    title: "仪表盘",
+    load: () => import("./pages/dashboard.js?v=20261214-admin-3")
+      .then((module) => module.renderDashboard),
+  },
+  {
+    match: /^\/admin\/articles\/?$/,
     section: "articles",
     title: "文章管理",
-    load: () => import("./pages/articles.js?v=20261214-admin-2")
+    load: () => import("./pages/articles.js?v=20261214-admin-3")
       .then((module) => module.renderArticles),
   },
   {
     match: /^\/admin\/articles\/new\/?$/,
     section: "editor",
     title: "新建文章",
-    load: () => import("./pages/editor.js?v=20261214-admin-2")
+    load: () => import("./pages/editor.js?v=20261214-admin-3")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/articles\/edit\/?$/,
     section: "editor",
     title: "编辑文章",
-    load: () => import("./pages/editor.js?v=20261214-admin-2")
+    load: () => import("./pages/editor.js?v=20261214-admin-3")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/categories\/?$/,
     section: "categories",
     title: "分类管理",
-    load: () => import("./pages/categories.js?v=20261214-admin-2")
+    load: () => import("./pages/categories.js?v=20261214-admin-3")
       .then((module) => module.renderCategories),
   },
   {
     match: /^\/admin\/analytics\/?$/,
     section: "analytics",
     title: "数据统计",
-    load: () => import("./pages/analytics.js?v=20261214-admin-2")
+    load: () => import("./pages/analytics.js?v=20261214-admin-3")
       .then((module) => module.renderAnalytics),
   },
 ];
 
 const commandDestinations = [
   { label: "新建文章", description: "打开 Markdown 编辑器", href: "/admin/articles/new/", icon: "plus", keywords: "new write create 写作 创建" },
+  { label: "仪表盘", description: "查看今日访问和最近文章", href: "/admin/", icon: "dashboard", keywords: "dashboard home 首页 概览" },
   { label: "文章管理", description: "搜索、筛选和管理全部内容", href: "/admin/articles/", icon: "articles", keywords: "posts content drafts 文章 草稿" },
   { label: "分类管理", description: "维护分类与前台顺序", href: "/admin/categories/", icon: "categories", keywords: "categories tags 分类" },
   { label: "数据统计", description: "查看访问趋势与热门内容", href: "/admin/analytics/", icon: "analytics", keywords: "analytics stats pv uv 数据 统计" },
@@ -151,19 +159,22 @@ function renderShell() {
   app.innerHTML = `
     <div class="admin-shell">
       <header class="topbar">
-        <a class="brand" href="/admin/" data-route>
+        <a class="brand" href="/admin/" data-route aria-label="阿辰的博客">
           <img class="brand-mark" src="/icons/chen-mark.svg?v=20260907-mono-1" alt="" />
-          阿辰的博客
+          <span>阿辰的博客</span>
         </a>
+        <nav class="primary-nav" aria-label="主导航">
+          <a href="/admin/" data-route data-nav="dashboard">仪表盘</a>
+          <a href="/admin/articles/" data-route data-nav="articles">文章</a>
+          <a href="/admin/analytics/" data-route data-nav="analytics">访问统计</a>
+        </nav>
         <button class="icon-button" type="button" data-command-open aria-label="快速搜索" title="快速搜索 (⌘ / Ctrl + K)" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">
           ${icon("search", 19)}
         </button>
         <details class="menu">
           <summary>更多 ${icon("chevronDown", 14)}</summary>
           <nav class="menu-items" aria-label="博客管理">
-            <a href="/admin/" data-route data-nav="articles">${icon("articles", 16)}文章列表</a>
             <a href="/admin/categories/" data-route data-nav="categories">${icon("categories", 16)}分类管理</a>
-            <a href="/admin/analytics/" data-route data-nav="analytics">${icon("analytics", 16)}访问统计</a>
             <a href="/" target="_blank" rel="noopener noreferrer">${icon("external", 16)}查看博客</a>
             <button type="button" data-logout>${icon("logout", 16)}退出登录</button>
           </nav>
@@ -555,7 +566,7 @@ async function renderRoute(preparedRoute = null) {
       <section class="not-found">
         <p>404</p>
         <h2>没有找到这个管理页面</h2>
-        <a href="/admin/" class="button button-primary" data-route>返回文章列表</a>
+        <a href="/admin/" class="button button-primary" data-route>返回仪表盘</a>
       </section>
     `;
     updateNavigation(null);
@@ -713,7 +724,7 @@ async function bootstrap() {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 8000);
   if (/^\/admin\/todos\/?$/.test(window.location.pathname)) {
-    history.replaceState({}, "", "/admin/");
+    history.replaceState({}, "", "/admin/articles/");
   }
   const preparedRoute = prepareRoute(routeFor(window.location.pathname));
   try {
