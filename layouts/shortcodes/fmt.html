@@ -1,0 +1,9 @@
+{{- if eq (.Get 0) "end" -}}</span>{{- else -}}
+  {{- $classes := slice -}}
+  {{- range .Params -}}
+    {{- if in (slice "bold" "italic" "underline" "strike" "s14" "s16" "s18" "s20" "s24" "s28" "s32" "red" "orange" "green" "blue" "purple" "gray") . -}}
+      {{- $classes = $classes | append (printf "fmt-%s" .) -}}
+    {{- end -}}
+  {{- end -}}
+  <span class="{{ delimit $classes " " }}">
+{{- end -}}

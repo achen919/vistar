@@ -81,9 +81,21 @@ Click an article to edit it, or use its menu to view, duplicate or delete it.
   longer loads Todo data. Existing state, APIs and backups are preserved.
 
 Command/Ctrl + K opens quick search. The console shows a retry action when
-content is waiting to be pushed. The editor keeps a seven-day browser-local
-recovery copy between server saves. Each server save validates Hugo and
-creates a Git commit when content changes.
+content is waiting to be pushed. Command/Ctrl + S saves a private draft.
+The editor also saves after two seconds of inactivity or every 30 seconds
+during continuous editing. A browser-local recovery copy lasts up to seven
+days between saves. Incomplete drafts and revisions of published posts are
+stored outside Git in a private SQLite database beside the session revocation
+file (default `/var/lib/blog-admin/drafts.sqlite3`, override with
+`BLOG_ADMIN_DRAFT_DB`). Back up this database separately from the repository.
+Publishing validates Hugo and pushes the article before the working copy is
+removed. Explicitly taking a post offline still requires confirmation.
+
+The editor keeps Markdown text and stores additional formatting using the
+`fmt` and `align` Hugo shortcodes. Their styles are shared with the admin
+preview. To rebuild the vendored ProseMirror bundle and license notices after
+dependency changes, run `npm ci && npm run build` in `tools/writer/` and
+bump the admin asset version before deploying.
 
 Article editing and category editing are independent. Category responses and
 article details include versions, so a stale browser tab receives a conflict

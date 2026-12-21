@@ -1,0 +1,3 @@
+{{- if and .IsPage (in .RawContent "{{< ") -}}
+<link rel="stylesheet" href="/css/writer.css?v=1">
+{{- end -}}

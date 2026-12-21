@@ -37,6 +37,7 @@ class BlogAdminHTTPTests(unittest.TestCase):
                 "BLOG_ADMIN_AUDIT_LOG": str(root / "audit.log"),
                 "BLOG_ADMIN_REVOCATION_FILE": str(cls.revocation_path),
                 "BLOG_ADMIN_TODO_FILE": str(cls.todo_path),
+                "BLOG_ADMIN_DRAFT_DB": str(root / "drafts.sqlite3"),
                 "BLOG_ADMIN_ACCESS_LOG": str(access_log),
                 "BLOG_ADMIN_SOURCE_DIR": str(source),
                 "BLOG_ADMIN_REPO_URL": "",
@@ -293,6 +294,33 @@ class BlogAdminHTTPTests(unittest.TestCase):
 
         self.assertEqual(status, 415)
         self.assertEqual(payload["code"], "invalid_content_type")
+
+    def test_private_draft_can_be_incomplete_and_needs_no_checkout(self):
+        headers = self.authenticated_headers()
+        path = "/api/drafts/" + "a" * 32
+        body = {"content": "未发布的文字", "draft": False}
+        self.assertEqual(self.request("GET", path)[0], 401)
+        self.assertEqual(self.request("PUT", path, payload=body,
+                         headers={**headers, "X-CSRF-Token": ""})[0], 403)
+        headers["If-Match"] = "new"
+        with patch.object(admin, "ensure_source_repo", side_effect=AssertionError):
+            status, _, saved = self.request("PUT", path, payload=body, headers=headers)
+        self.assertEqual(status, 200)
+        listing = self.request("GET", "/api/drafts", headers=headers)[2]["drafts"]
+        self.assertEqual(len(listing), 1)
+        self.assertTrue(listing[0]["draft"])
+        self.assertNotIn("content", listing[0])
+        self.assertEqual(admin.draft_request("another", "GET", ""), {"drafts": []})
+        self.assertEqual(self.request("GET", path, headers=headers)[2]["content"], body["content"])
+        self.assertEqual(self.request("PUT", path, payload={}, headers=headers)[0], 409)
+        headers["If-Match"] = saved["draftVersion"]
+        result = self.request("PUT", path, payload={"title": "新标题"}, headers=headers)
+        self.assertEqual(result[0], 200)
+        self.assertEqual(self.request("DELETE", path, headers=headers)[0], 409)
+        headers["If-Match"] = result[2]["draftVersion"]
+        self.assertEqual(self.request("DELETE", path, headers=headers)[0], 200)
+        self.assertEqual(self.request("GET", path, headers=headers)[0], 404)
+        self.assertEqual(self.request("PUT", path, payload=body, headers=headers)[0], 409)
 
     def test_todo_crud_stats_and_not_found_http_contract(self):
         headers = self.authenticated_headers()

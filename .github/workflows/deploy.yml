@@ -445,6 +445,9 @@ jobs:
             admin/boot.js \
             admin/admin.js \
             admin/api.js \
+            admin/writer.js \
+            admin/format.js \
+            css/writer.css \
             admin/ui.js \
             admin/pages/dashboard.js \
             admin/pages/articles.js \

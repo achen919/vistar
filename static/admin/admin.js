@@ -3,10 +3,10 @@ import {
   ApiError,
   clearCsrfToken,
   setUnauthorizedHandler,
-} from "./api.js?v=20261214-admin-3";
-import { escapeHtml, icon } from "./ui.js?v=20261214-admin-3";
+} from "./api.js?v=20261221-admin-1";
+import { escapeHtml, icon } from "./ui.js?v=20261221-admin-1";
 
-const ASSET_VERSION = "20261214-admin-3";
+const ASSET_VERSION = "20261221-admin-1";
 const ASSET_VERSION_TIMEOUT_MS = 10_000;
 const ASSET_VERSION_CACHE_MS = 5 * 60 * 1000;
 const app = document.querySelector("#app");
@@ -18,42 +18,42 @@ const routes = [
     match: /^\/admin\/?$/,
     section: "dashboard",
     title: "仪表盘",
-    load: () => import("./pages/dashboard.js?v=20261214-admin-3")
+    load: () => import("./pages/dashboard.js?v=20261221-admin-1")
       .then((module) => module.renderDashboard),
   },
   {
     match: /^\/admin\/articles\/?$/,
     section: "articles",
     title: "文章管理",
-    load: () => import("./pages/articles.js?v=20261214-admin-3")
+    load: () => import("./pages/articles.js?v=20261221-admin-1")
       .then((module) => module.renderArticles),
   },
   {
     match: /^\/admin\/articles\/new\/?$/,
     section: "editor",
     title: "新建文章",
-    load: () => import("./pages/editor.js?v=20261214-admin-3")
+    load: () => import("./pages/editor.js?v=20261221-admin-1")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/articles\/edit\/?$/,
     section: "editor",
     title: "编辑文章",
-    load: () => import("./pages/editor.js?v=20261214-admin-3")
+    load: () => import("./pages/editor.js?v=20261221-admin-1")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/categories\/?$/,
     section: "categories",
     title: "分类管理",
-    load: () => import("./pages/categories.js?v=20261214-admin-3")
+    load: () => import("./pages/categories.js?v=20261221-admin-1")
       .then((module) => module.renderCategories),
   },
   {
     match: /^\/admin\/analytics\/?$/,
     section: "analytics",
     title: "数据统计",
-    load: () => import("./pages/analytics.js?v=20261214-admin-3")
+    load: () => import("./pages/analytics.js?v=20261221-admin-1")
       .then((module) => module.renderAnalytics),
   },
 ];
@@ -298,7 +298,7 @@ function commandMatches(item, query) {
 
 function commandOption(item, index, type = "destination") {
   const meta = type === "post"
-    ? `${item.draft ? "草稿" : "已发布"} · ${item.slug || "无 slug"}`
+    ? `${item.draft ? "草稿" : "已发布"} · ${item.targetSlug ?? item.slug ?? ""}`
     : item.description;
   return `
     <a id="command-option-${index}" class="command-option" href="${item.href}" data-route data-command-option role="option" aria-selected="false">
@@ -320,7 +320,7 @@ function renderCommandResults() {
     ? commandPosts
       .filter((post) => commandMatches({
         label: post.title,
-        description: post.slug,
+        description: post.targetSlug ?? post.slug,
         keywords: [...(post.categories || []), ...(post.tags || [])].join(" "),
       }, query))
       .slice(0, query ? 8 : 5)
@@ -585,6 +585,12 @@ async function renderRoute(preparedRoute = null) {
     toast,
     confirm: confirmAction,
     refreshPublishStatus: refreshGlobalPublishStatus,
+    replaceEditorUrl(url) {
+      if (controller.signal.aborted) return;
+      currentLocation = url;
+      history.replaceState(history.state, "", url);
+      commandPosts = null;
+    },
     setLeaveGuard(guard) {
       leaveGuard = typeof guard === "function" ? guard : null;
     },

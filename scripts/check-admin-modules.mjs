@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const adminRoot = path.resolve("static/admin");
-const assetVersion = "20261214-admin-3";
+const assetVersion = "20261221-admin-1";
 const indexSource = await fs.readFile(
   path.join(adminRoot, "index.html"),
   "utf8",
@@ -37,6 +37,8 @@ const entrySpecifiers = [
   "admin.js",
   `api.js?v=${assetVersion}`,
   `ui.js?v=${assetVersion}`,
+  `writer.js?v=${assetVersion}`,
+  `format.js?v=${assetVersion}`,
   `pages/dashboard.js?v=${assetVersion}`,
   `pages/articles.js?v=${assetVersion}`,
   `pages/editor.js?v=${assetVersion}`,
@@ -65,10 +67,7 @@ async function loadModule(moduleUrl) {
   const source = await fs.readFile(checkedPath(moduleUrl), "utf8");
   const module = new vm.SourceTextModule(source, { identifier: key });
   moduleCache.set(key, module);
-  await module.link((specifier, referencingModule) => {
-    const resolved = new URL(specifier, referencingModule.identifier);
-    return loadModule(resolved);
-  });
+  // The aggregator linker traverses imports and instantiates shared dependencies.
   return module;
 }
 

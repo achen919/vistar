@@ -1,3 +1,4 @@
+import { createWriter, formattingToolbar, renderFormatted, alignedLine } from "../format.js?v=20261221-admin-1";
 import {
   errorState,
   escapeHtml,
@@ -7,7 +8,7 @@ import {
   slugify,
   today,
   unwrap,
-} from "../ui.js?v=20261214-admin-3";
+} from "../ui.js?v=20261221-admin-1";
 
 const ARTICLE_TEMPLATE_KEY = "vistar:article-template";
 const LOCAL_DRAFT_PREFIX = "vistar:local-draft:";
@@ -26,7 +27,10 @@ export async function renderEditor(context) {
     setTitle,
   } = context;
   const params = new URLSearchParams(window.location.search);
-  let originalSlug = params.get("slug") || "";
+  const routeSlug = params.get("slug") || "";
+  let originalSlug = routeSlug;
+  let draftVersion = "new";
+  let draftId = crypto.randomUUID().replaceAll("-", "");
   const editing = window.location.pathname.includes("/edit/");
   let duplicatedTemplate = null;
   if (!editing) {
@@ -79,8 +83,15 @@ export async function renderEditor(context) {
         categories: Array.isArray(rawPost.categories) ? rawPost.categories : [],
       };
       version = postPayload.version ?? rawPost.version ?? null;
-      originalSlug = rawPost.slug || originalSlug;
-      setTitle("编辑文章");
+      if (rawPost.draftId) {
+        draftId = rawPost.draftId;
+        draftVersion = rawPost.draftVersion;
+        originalSlug = rawPost.originalSlug;
+        version = rawPost.baseVersion || null;
+      } else {
+        originalSlug = rawPost.slug || originalSlug;
+      }
+      setTitle(rawPost.draftId ? "编辑草稿" : "编辑文章");
     } else if (duplicatedTemplate && typeof duplicatedTemplate === "object") {
       post = {
         ...post,
@@ -108,7 +119,7 @@ export async function renderEditor(context) {
           <span id="saveState" class="save-state" aria-live="polite">已保存</span>
         </div>
         <div class="editor-commandbar-actions">
-          <button type="button" class="button button-secondary" data-save="draft">${post.draft ? "保存草稿" : "转为草稿"}</button>
+          <button type="button" class="button button-secondary" data-save="draft">保存草稿</button>
           <button type="button" class="button button-primary" data-save="publish">${editing && !post.draft ? "保存并发布" : "发布文章"}</button>
         </div>
       </div>
@@ -157,6 +168,7 @@ export async function renderEditor(context) {
           </div>
           <span class="field-error is-hidden" data-error-for="categories"></span>
         </div>
+        ${post.draft ? "" : '<button type="button" class="button button-secondary button-sm" data-unpublish>下线并转为草稿</button>'}
       </details>
 
       <div class="editor-toolbar">
@@ -171,12 +183,11 @@ export async function renderEditor(context) {
         </button>
       </div>
 
+      ${formattingToolbar}
       <section class="editor-workspace" data-editor-view="write">
         <div class="editor-area">
-          <label>
-            <span class="sr-only">Markdown 正文</span>
-            <textarea name="content" spellcheck="false" placeholder="开始写作，支持 Markdown…" required>${escapeHtml(post.content)}</textarea>
-          </label>
+          <textarea name="content" hidden>${escapeHtml(post.content)}</textarea>
+          <div class="writer-host"></div>
           <span class="field-error is-hidden" data-error-for="content"></span>
         </div>
         <div class="preview-area">
@@ -248,6 +259,9 @@ export async function renderEditor(context) {
   const titleInput = form.elements.title;
   const slugInput = form.elements.slug;
   const contentInput = form.elements.content;
+  const toolbar = form.querySelector(".format-tools");
+  const writerHost = form.querySelector(".writer-host");
+  const writer = createWriter(writerHost, toolbar, contentInput);
   const saveState = container.querySelector("#saveState");
   const preview = container.querySelector("#markdownPreview");
   const wordCount = container.querySelector("#wordCount");
@@ -276,21 +290,21 @@ export async function renderEditor(context) {
     "image/gif",
     "image/webp",
   ]);
-  let slugTouched = editing || Boolean(post.slug);
+  let slugTouched = Boolean(originalSlug || post.slug);
   let baseline = "";
   let saving = false;
   let uploadingImage = false;
   let selectedImage = null;
   let imagePreviewUrl = "";
   let uploadController = null;
+  let draftTimer;
+  let checkpointTimer;
+  let draftRequest = null;
+  let draftError = "";
   let localBackupTimer = null;
   let localBackupSavedAt = 0;
-  let localBackupKey = `${LOCAL_DRAFT_PREFIX}${editing ? originalSlug : "new"}`;
+  let localBackupKey = `${LOCAL_DRAFT_PREFIX}${editing ? routeSlug : "new"}`;
   let recoverableLocalDraft = null;
-  let insertionRange = {
-    start: contentInput.value.length,
-    end: contentInput.value.length,
-  };
 
   function snapshot() {
     return JSON.stringify(collectPost());
@@ -317,29 +331,99 @@ export async function renderEditor(context) {
     const current = collectPost();
     form.querySelector("[data-selected-categories]").textContent = current.categories.join("、");
     const dirty = JSON.stringify(current) !== baseline;
-    saveState.textContent = dirty
-      ? (localBackupSavedAt ? "已备份到本机" : "未保存")
+    saveState.textContent = saving ? "正在提交…"
+      : draftRequest ? "保存草稿中…"
+      : draftError ? (localBackupSavedAt ? "仅本机备份" : "保存失败")
+      : dirty ? "未保存"
+      : draftVersion !== "new" ? "草稿已保存"
       : editing ? "已保存" : "新草稿";
-    saveState.classList.toggle("dirty", dirty);
-    setLeaveGuard(dirty
-      ? () => {
-        writeLocalDraft();
-        return confirm({
-          title: "离开编辑页面？",
-          message: localBackupSavedAt
-            ? "更改已备份在当前浏览器中，稍后可以恢复。"
-            : "本地备份失败，离开会丢失尚未保存的更改。",
-          confirmLabel: "暂时离开",
-          danger: false,
-        });
-      }
-      : null);
+    saveState.classList.toggle("dirty", dirty || !!draftError);
+    setLeaveGuard(saving ? () => false : dirty || draftRequest ? async () => {
+      if (await saveDraft()) return true;
+      return confirm({
+        title: "草稿还没有同步",
+        message: localBackupSavedAt
+          ? "更改只备份在当前浏览器中，稍后可以恢复。"
+          : "本地备份失败，离开会丢失尚未保存的更改。",
+        confirmLabel: "暂时离开",
+        danger: false,
+      });
+    } : null);
+  }
+
+  function queueDraft() {
+    window.clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(() => saveDraft(), 2000);
+    // Periodically checkpoint even when typing continuously.
+    checkpointTimer ??= window.setTimeout(() => saveDraft(), 30000);
+  }
+
+  function clearDraftTimers() {
+    window.clearTimeout(draftTimer);
+    window.clearTimeout(checkpointTimer);
+    checkpointTimer = null;
+  }
+
+  async function saveDraft(manual = false) {
+    clearDraftTimers();
+    if (saving || signal.aborted) return false;
+    if (draftRequest) {
+      const ok = await draftRequest;
+      if (!ok || signal.aborted) return false;
+      return isDirty() ? saveDraft(manual) : true;
+    }
+    const sent = snapshot();
+    if (sent === baseline && !(manual && editing && draftVersion === "new")) {
+      if (manual) toast(editing || draftVersion !== "new" ? "没有新的更改。" : "先写点内容吧。");
+      return true;
+    }
+    writeLocalDraft();
+    const body = { ...JSON.parse(sent), originalSlug, baseVersion: version || "" };
+    draftRequest = api.saveDraft(draftId, draftVersion, body, signal)
+      .then(result => {
+        if (signal.aborted) return false;
+        draftVersion = result.draftVersion;
+        baseline = sent;
+        draftError = "";
+        alertBox.classList.add("is-hidden");
+        const nextKey = LOCAL_DRAFT_PREFIX + "~" + draftId;
+        if (nextKey !== localBackupKey) {
+          removeLocalDraft();
+          localBackupKey = nextKey;
+          context.replaceEditorUrl("/admin/articles/edit/?slug=~" + draftId);
+          setTitle("编辑草稿");
+        }
+        if (!isDirty()) {
+          removeLocalDraft();
+          localBackupSavedAt = 0;
+          hideLocalDraftNotice();
+        } else {
+          writeLocalDraft();
+          if (!saving) queueDraft();
+        }
+        if (manual && !isDirty()) toast("草稿已保存。");
+        return true;
+      })
+      .catch(error => {
+        if (signal.aborted) return false;
+        draftError = error.message || "未能同步草稿。";
+        alertBox.textContent = draftError;
+        alertBox.classList.remove("is-hidden");
+        if (manual || error.status === 409) toast(draftError, "error");
+        return false;
+      })
+      .finally(() => {
+        draftRequest = null;
+        if (!signal.aborted) syncDirtyState();
+      });
+    syncDirtyState();
+    return draftRequest;
   }
 
   function updatePreview() {
     const text = contentInput.value;
     if (workspace.dataset.editorView !== "write") preview.innerHTML = renderMarkdown(text);
-    const characters = text.replace(/\s/g, "").length;
+    const characters = writer.count();
     const minutes = Math.max(1, Math.ceil(characters / 400));
     wordCount.textContent = characters ? `${characters} 字 · 约 ${minutes} 分钟` : "0 字";
   }
@@ -390,7 +474,8 @@ export async function renderEditor(context) {
 
   function scheduleLocalDraft() {
     window.clearTimeout(localBackupTimer);
-    localBackupTimer = window.setTimeout(writeLocalDraft, 700);
+    localBackupTimer = window.setTimeout(writeLocalDraft, 400);
+    queueDraft();
   }
 
   function hideLocalDraftNotice() {
@@ -416,6 +501,7 @@ export async function renderEditor(context) {
       checkbox.checked = Array.isArray(saved.categories) && saved.categories.includes(checkbox.value);
     });
     contentInput.value = saved.content || "";
+    writer.reset();
     slugTouched = Boolean(slugInput.value);
     localBackupSavedAt = Date.parse(recoverableLocalDraft.savedAt) || Date.now();
     hideLocalDraftNotice();
@@ -423,26 +509,19 @@ export async function renderEditor(context) {
     syncDirtyState();
     scheduleLocalDraft();
     toast("已恢复浏览器中的本地备份。");
-    contentInput.focus();
+    writer.focus();
   }
 
   function setEditorView(view) {
     if (!workspace || !["write", "split", "preview"].includes(view)) return;
     workspace.dataset.editorView = view;
+    toolbar.hidden = view === "preview";
     updatePreview();
     viewButtons.forEach((button) => {
       const active = button.dataset.editorView === view;
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
     });
-  }
-
-  function rememberInsertionRange() {
-    if (!Number.isInteger(contentInput.selectionStart) || !Number.isInteger(contentInput.selectionEnd)) return;
-    insertionRange = {
-      start: contentInput.selectionStart,
-      end: contentInput.selectionEnd,
-    };
   }
 
   function revokeImagePreview() {
@@ -489,13 +568,11 @@ export async function renderEditor(context) {
     uploadController?.abort();
     if (imageDialog.open) imageDialog.close();
     resetImageDialog();
-    contentInput.focus({ preventScroll: true });
-    contentInput.setSelectionRange(insertionRange.start, insertionRange.end);
+    writer.focus();
   }
 
   function openImageDialog() {
     if (saving || uploadingImage) return;
-    rememberInsertionRange();
     resetImageDialog();
     imageDialog.showModal();
     window.setTimeout(() => imageForm.querySelector("[data-choose-image]")?.focus(), 0);
@@ -555,16 +632,8 @@ export async function renderEditor(context) {
       .replaceAll(/\s+/g, " ")
       .trim();
     const markdown = `![${safeAlt}](${safeUrl})`;
-    const start = Math.min(insertionRange.start, contentInput.value.length);
-    const end = Math.min(Math.max(insertionRange.end, start), contentInput.value.length);
-    const before = contentInput.value.slice(0, start);
-    const after = contentInput.value.slice(end);
-    const leading = before && !before.endsWith("\n") ? "\n\n" : "";
-    const trailing = after && !after.startsWith("\n") ? "\n\n" : "";
-    const insertion = `${leading}${markdown}${trailing}`;
-    contentInput.setRangeText(insertion, start, end, "end");
-    rememberInsertionRange();
-    contentInput.dispatchEvent(new Event("input", { bubbles: true }));
+    if (workspace.dataset.editorView === "preview") setEditorView("write");
+    writer.insertImage(markdown);
   }
 
   async function uploadImage(event) {
@@ -673,6 +742,9 @@ export async function renderEditor(context) {
 
   function setSavingState(active, asDraft = post.draft) {
     saving = active;
+    writerHost.inert = active;
+    toolbar.inert = active;
+    if (active) clearDraftTimers();
     // Keep the form values available to FormData during an in-flight save.
     form.querySelectorAll("input, textarea, [data-restore-local-draft]").forEach((field) => {
       field.inert = active;
@@ -682,6 +754,7 @@ export async function renderEditor(context) {
     });
     form.querySelector("[data-insert-image]").disabled = active;
     if (active) {
+      setLeaveGuard(() => false);
       window.clearTimeout(localBackupTimer);
       if (isDirty()) writeLocalDraft();
       saveState.textContent = asDraft ? "正在保存草稿…" : "正在保存并发布…";
@@ -690,7 +763,7 @@ export async function renderEditor(context) {
 
   async function submitPost(payload) {
     try {
-      const result = editing
+      const result = originalSlug
         ? await api.updatePost(originalSlug, payload, signal)
         : await api.createPost(payload, signal);
       return { savedPost: result.post || result, version: result.version, pending: false };
@@ -726,15 +799,32 @@ export async function renderEditor(context) {
       const invalid = form.querySelector(".input-error, .field-error:not(.is-hidden)");
       invalid?.scrollIntoView({ block: "center" });
       const target = invalid?.matches("input, textarea") ? invalid : form.querySelector('[name="categories"]');
-      target?.focus({ preventScroll: true });
+      if (invalid === contentInput) writer.focus();
+      else target?.focus({ preventScroll: true });
       return;
     }
-    if (editing) payload.version = version;
+    if (originalSlug) payload.version = version;
 
     setSavingState(true, asDraft);
     try {
+      if (draftRequest) await draftRequest;
+      if (signal.aborted) return;
+      if (draftVersion !== "new") {
+        const remote = await api.post("~" + draftId, signal);
+        if (remote.draftVersion !== draftVersion) throw new Error("草稿已在其他页面更新，请先核对内容。");
+      }
       const previousLocalBackupKey = localBackupKey;
       const { savedPost, version: savedVersion, pending } = await submitPost(payload);
+      if (draftVersion !== "new") {
+        try {
+          await api.deleteDraft(draftId, draftVersion, signal);
+        } catch (error) {
+          if (signal.aborted) return;
+          toast("文章已提交，私有草稿仍保留，请在草稿列表核对。", "error");
+        }
+        draftVersion = "new";
+        draftId = crypto.randomUUID().replaceAll("-", "");
+      }
       version = savedVersion ?? savedPost.version ?? version;
       originalSlug = savedPost.slug || payload.slug;
       post = { ...post, ...payload, ...savedPost, draft: asDraft };
@@ -748,14 +838,13 @@ export async function renderEditor(context) {
       duplicatedTemplate = null;
       hideLocalDraftNotice();
       setLeaveGuard(null);
-      form.querySelector('[data-save="draft"]').textContent = asDraft ? "保存草稿" : "转为草稿";
       form.querySelector('[data-save="publish"]').textContent = asDraft ? "发布文章" : "保存并发布";
       if (pending) toast("文章已保存到服务器，请重试推送。", "error");
       else toast(asDraft ? "草稿已保存。" : "文章已提交发布。");
       refreshPublishStatus?.();
 
       const nextUrl = `/admin/articles/edit/?slug=${encodeURIComponent(originalSlug)}`;
-      if (!editing || window.location.search !== `?slug=${encodeURIComponent(originalSlug)}`) {
+      if (asDraft || !editing || window.location.search !== `?slug=${encodeURIComponent(originalSlug)}`) {
         await navigate(nextUrl, { replace: true, force: true });
       } else {
         saveState.textContent = "已保存";
@@ -778,19 +867,27 @@ export async function renderEditor(context) {
       syncDirtyState();
     } finally {
       setSavingState(false, asDraft);
+      if (!signal.aborted) {
+        syncDirtyState();
+        if (isDirty() && !draftError) queueDraft();
+      }
     }
   }
 
   function handleEditorShortcut(event) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
-      save(post.draft);
+      if (!document.querySelector("dialog[open]")) saveDraft(true);
       return;
     }
     if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === "Enter") {
       event.preventDefault();
       save(false);
     }
+  }
+
+  function retryDraftWhenOnline() {
+    if (isDirty() && !saving) saveDraft();
   }
 
   function persistLocalDraftOnPageHide() {
@@ -801,7 +898,7 @@ export async function renderEditor(context) {
     if (event.key !== "Enter" || event.isComposing || event.metaKey || event.ctrlKey) return;
     event.preventDefault();
     if (workspace.dataset.editorView === "preview") setEditorView("write");
-    contentInput.focus();
+    writer.focus();
   });
   titleInput.addEventListener("input", () => {
     if (!slugTouched) slugInput.value = slugify(titleInput.value);
@@ -809,10 +906,8 @@ export async function renderEditor(context) {
   slugInput.addEventListener("input", () => {
     slugTouched = true;
   });
-  ["click", "keyup", "select"].forEach((eventName) => {
-    contentInput.addEventListener(eventName, rememberInsertionRange);
-  });
   form.addEventListener("input", (event) => {
+    if (!event.target.name) return;
     if (event.target === contentInput) updatePreview();
     const error = form.querySelector(`[data-error-for="${event.target.name}"]`);
     error?.classList.add("is-hidden");
@@ -823,7 +918,8 @@ export async function renderEditor(context) {
   });
   form.addEventListener("submit", (event) => event.preventDefault());
   form.querySelector('[data-save="publish"]').addEventListener("click", () => save(false));
-  form.querySelector('[data-save="draft"]').addEventListener("click", () => save(true));
+  form.querySelector('[data-save="draft"]').addEventListener("click", () => saveDraft(true));
+  form.querySelector("[data-unpublish]")?.addEventListener("click", () => save(true));
   viewButtons.forEach((button) => {
     button.addEventListener("click", () => setEditorView(button.dataset.editorView));
   });
@@ -852,6 +948,7 @@ export async function renderEditor(context) {
   });
   window.addEventListener("keydown", handleEditorShortcut);
   window.addEventListener("pagehide", persistLocalDraftOnPageHide);
+  window.addEventListener("online", retryDraftWhenOnline);
 
   baseline = duplicatedTemplate
     ? JSON.stringify({
@@ -875,8 +972,11 @@ export async function renderEditor(context) {
   return () => {
     if (isDirty()) writeLocalDraft();
     window.clearTimeout(localBackupTimer);
+    clearDraftTimers();
+    writer.destroy();
     window.removeEventListener("keydown", handleEditorShortcut);
     window.removeEventListener("pagehide", persistLocalDraftOnPageHide);
+    window.removeEventListener("online", retryDraftWhenOnline);
     uploadController?.abort();
     revokeImagePreview();
   };
@@ -954,6 +1054,13 @@ function renderMarkdown(markdown) {
       flushLists();
       continue;
     }
+    const alignment = alignedLine(line);
+    if (alignment) {
+      flushParagraph();
+      flushLists();
+      html.push(`<p class="fmt-${alignment[1]}">${inlineMarkdown(alignment[2])}</p>`);
+      continue;
+    }
     const heading = line.match(/^(#{1,3})\s+(.+)$/);
     if (heading) {
       flushParagraph();
@@ -992,6 +1099,10 @@ function renderMarkdown(markdown) {
 }
 
 function inlineMarkdown(value) {
+  return renderFormatted(value, renderInlineText);
+}
+
+function renderInlineText(value) {
   const imageTokens = [];
   const withImageTokens = escapeHtml(value).replace(
     /!\[((?:\\.|[^\]])*)\]\(((?:https?:\/\/|\/)[^)\s]+)\)/g,

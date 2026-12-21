@@ -1,0 +1,4 @@
+{{- $align := .Get 0 -}}
+{{- if eq $align "end" -}}</span>
+{{- else if in (slice "center" "right" "left") $align -}}<span class="fmt-{{ $align }}">
+{{- end -}}

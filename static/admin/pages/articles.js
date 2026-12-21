@@ -8,7 +8,7 @@ import {
   loadingState,
   today,
   unwrap,
-} from "../ui.js?v=20261214-admin-3";
+} from "../ui.js?v=20261221-admin-1";
 
 const ARTICLE_TEMPLATE_KEY = "vistar:article-template";
 
@@ -92,7 +92,7 @@ export async function renderArticles(context) {
     filteredPosts = posts.filter((post) => {
       const searchable = [
         post.title,
-        post.slug,
+        post.targetSlug ?? post.slug,
         ...(Array.isArray(post.tags) ? post.tags : []),
         ...(Array.isArray(post.categories) ? post.categories : []),
       ].join(" ").toLowerCase();
@@ -134,7 +134,7 @@ export async function renderArticles(context) {
       return;
     }
     listTarget.innerHTML = filteredPosts.map((post) => {
-      const title = escapeHtml(post.title || post.slug || "未命名文章");
+      const title = escapeHtml(post.title || post.targetSlug || (post.draftId ? "未命名草稿" : post.slug));
       const slug = encodeURIComponent(post.slug);
       const meta = [
         formatDate(post.updatedAt || post.date),
@@ -156,7 +156,7 @@ export async function renderArticles(context) {
               <a href="/admin/articles/edit/?slug=${slug}" data-route>${icon("edit", 16)}编辑</a>
               ${post.draft ? "" : `<a href="/posts/${slug}/" target="_blank" rel="noopener noreferrer">${icon("external", 16)}查看原文</a>`}
               <button type="button" data-duplicate="${escapeHtml(post.slug)}">${icon("copy", 16)}复制为草稿</button>
-              <button type="button" data-delete="${escapeHtml(post.slug)}">${icon("trash", 16)}删除文章</button>
+              <button type="button" data-delete="${escapeHtml(post.slug)}">${icon("trash", 16)}${post.draftId ? "删除草稿" : "删除文章"}</button>
             </div>
           </details>
         </article>
@@ -217,20 +217,26 @@ export async function renderArticles(context) {
     const post = posts.find((item) => item.slug === slug);
     if (!post) return;
     const accepted = await confirm({
-      title: "删除这篇文章？",
-      message: `“${post.title || post.slug}”将从博客中删除。该操作发布后无法在管理端撤销。`,
-      confirmLabel: "删除文章",
+      title: post.draftId ? "删除这份草稿？" : "删除这篇文章？",
+      message: post.draftId ? "只删除这份私有草稿，原文章不受影响。" : `“${post.title || post.slug}”将从博客中删除。该操作发布后无法在管理端撤销。`,
+      confirmLabel: post.draftId ? "删除草稿" : "删除文章",
     });
     if (!accepted) return;
     const button = container.querySelector(`[data-delete="${CSS.escape(slug)}"]`);
     if (button) button.disabled = true;
     try {
-      await api.deletePost(slug, post.version, signal);
+      if (post.draftId) await api.deleteDraft(post.draftId, post.draftVersion, signal);
+      else await api.deletePost(slug, post.version, signal);
+      if (post.draftId && post.originalSlug) {
+        await load();
+        toast("修订草稿已删除，原文已保留。");
+        return;
+      }
       posts = posts.filter((item) => item.slug !== slug);
       renderStatusCounts();
       renderCategoryOptions();
       filterPosts();
-      toast("文章已删除。");
+      toast(post.draftId ? "草稿已删除。" : "文章已删除。");
     } catch (error) {
       if (error.name === "AbortError") return;
       if (error.payload?.code === "publish_pending") context.refreshPublishStatus();
@@ -251,7 +257,7 @@ export async function renderArticles(context) {
       const source = payload.post || payload;
       const template = {
         title: `${source.title || "未命名文章"}（副本）`,
-        slug: `${source.slug || slug}-copy`,
+        slug: source.slug ? `${source.slug}-copy` : "",
         date: today(),
         draft: true,
         tags: Array.isArray(source.tags) ? source.tags : [],

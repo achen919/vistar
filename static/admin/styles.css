@@ -1117,12 +1117,12 @@ select:focus {
   z-index: 15;
 }
 
-.editor-page > :is(.field, .editor-meta, .editor-workspace, .editor-toolbar, .editor-local-backup, .form-alert) {
+.editor-page > :is(.field, .editor-meta, .editor-workspace, .editor-toolbar, .format-tools, .editor-local-backup, .form-alert) {
   width: min(100%, 780px);
   margin-inline: auto;
 }
 
-.editor-page:has([data-editor-view="split"].editor-workspace) > :is(.field, .editor-meta, .editor-workspace, .editor-toolbar) {
+.editor-page:has([data-editor-view="split"].editor-workspace) > :is(.field, .editor-meta, .editor-workspace, .editor-toolbar, .format-tools) {
   width: 100%;
 }
 
@@ -1284,7 +1284,7 @@ select:focus {
 }
 
 .editor-title-input:focus,
-.editor-area textarea:focus {
+.writer-host .ProseMirror:focus {
   caret-color: var(--primary);
   outline: none;
 }
@@ -1319,7 +1319,7 @@ select:focus {
 }
 
 
-.editor-area textarea,
+.writer-host .ProseMirror,
 .markdown-preview {
   display: block;
   font-size: 17px;
@@ -1329,13 +1329,96 @@ select:focus {
   overflow-wrap: anywhere;
 }
 
-.editor-area textarea {
+.format-tools:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  position: sticky;
+  top: 69px;
+  z-index: 9;
+}
+
+.format-tools select,
+.format-tools button {
+  background: transparent;
   border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  resize: vertical;
-  field-sizing: content;
-  max-width: 100%;
+  border-radius: 6px;
+  min-height: 34px;
+  width: auto;
+  padding: 4px 8px;
+  font-size: 14px;
+}
+
+.format-tools select {
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.format-tools button {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  color: var(--text-soft);
+}
+
+.format-tools button[aria-pressed=true] {
+  background: #e3f3ee;
+  color: #08644c;
+}
+
+.format-tools button:hover {
+  background: var(--surface-hover);
+}
+
+.editor-area textarea[hidden] {
+  display: none;
+}
+
+.writer-host .ProseMirror {
+  outline: none;
+  position: relative;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  word-break: break-word;
+  scroll-margin-top: 150px;
+}
+
+.writer-host.empty .ProseMirror::before {
+  content: "开始写作，支持 Markdown…";
+  position: absolute;
+  pointer-events: none;
+  color: #888882;
+}
+
+.ProseMirror p {
+  margin: 0;
+  min-height: 1.9em;
+}
+
+.ProseMirror-hideselection *::selection { background: transparent; }
+
+@media (max-width: 720px) {
+  .format-tools:not([hidden]) {
+    top: 71px;
+    gap: 3px;
+    justify-content: space-between;
+  }
+  .format-tools select {
+    font-size: 14px;
+    min-width: 0;
+    width: calc(50% - 4px);
+  }
+  .format-tools button {
+    padding: 4px;
+    min-width: 30px;
+    min-height: 38px;
+  }
+  .editor-commandbar-actions { flex-shrink: 0; }
+  .writer-host .ProseMirror { scroll-margin-top: 180px; }
 }
 
 .editor-workspace[data-editor-view="split"] .preview-area {
@@ -2205,8 +2288,9 @@ select:focus {
     border-top: 1px solid var(--line);
   }
 
-  .editor-workspace[data-editor-view="split"] textarea {
-    field-sizing: fixed;
+  .editor-workspace[data-editor-view="split"] .ProseMirror {
+    max-height: 40dvh;
+    overflow-y: auto;
     min-height: 32dvh;
   }
 

@@ -162,10 +162,29 @@ export const api = {
   retryPublish(signal) {
     return request("/publish/retry", { method: "POST", body: {}, signal });
   },
-  posts(signal) {
-    return request("/posts", { signal });
+  async posts(signal) {
+    const [{ posts }, { drafts }] = await Promise.all([
+      request("/posts", { signal }), request("/drafts", { signal }),
+    ]);
+    // "~" is outside the allowed post slug alphabet. Use it for private
+    // editor links without confusing the public permalink or original post.
+    const copies = drafts.map(draft => ({
+      ...draft, targetSlug: draft.slug, slug: "~" + draft.draftId, version: draft.draftVersion,
+    }));
+    const edited = new Set(copies.map(copy => copy.originalSlug).filter(Boolean));
+    // Show the latest working copy in place of a legacy, Git-backed draft.
+    // A live article remains accessible alongside its unpublished revision.
+    const originals = posts.filter(post => !post.draft || !edited.has(post.slug));
+    return { posts: [...copies, ...originals] };
+  },
+  saveDraft(id, version, body, signal) {
+    return request(`/drafts/${id}`, { method: "PUT", headers: { "If-Match": version }, body, signal });
+  },
+  deleteDraft(id, version, signal) {
+    return request(`/drafts/${id}`, { method: "DELETE", headers: { "If-Match": version }, signal });
   },
   post(slug, signal) {
+    if (slug.startsWith("~")) return request(`/drafts/${encodeURIComponent(slug.slice(1))}`, { signal });
     return request(`/posts/${encodeURIComponent(slug)}`, { signal });
   },
   createPost(post, signal) {

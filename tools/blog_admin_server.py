@@ -25,6 +25,7 @@ import re
 import secrets
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -33,7 +34,7 @@ import time
 import tomllib
 import warnings
 from collections import Counter, defaultdict
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from email.parser import BytesParser
 from http import HTTPStatus
 from http.cookies import SimpleCookie
@@ -1066,6 +1067,11 @@ def write_post(root: Path, slug: str, markdown: str, overwrite: bool) -> Path:
     return path
 
 
+def article_word_count(content: str) -> int:
+    text = re.sub(r"\{\{< (?:fmt|align) [a-z0-9 ]+ >\}\}", "", content)
+    return len(re.sub(r"\s", "", text))
+
+
 def post_record(path: Path, *, include_content: bool = False) -> dict[str, Any]:
     raw = path.read_text(encoding="utf-8")
     metadata, _, body = split_front_matter(raw)
@@ -1086,12 +1092,87 @@ def post_record(path: Path, *, include_content: bool = False) -> dict[str, Any]:
         "tags": [str(item) for item in tags],
         "categories": [str(item) for item in categories],
         "updatedAt": modified,
-        "wordCount": len(re.sub(r"\s", "", body)),
+        "wordCount": article_word_count(body),
         "version": hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24],
     }
     if include_content:
         record["content"] = body.rstrip()
     return record
+
+
+@contextmanager
+def draft_store():
+    """Private working copies are independent of the Hugo checkout and publish lock."""
+    default_path = (revocation_file() or Path("/var/lib/blog-admin/revoked-sessions.jsonl")).with_name("drafts.sqlite3")
+    path = Path(env("BLOG_ADMIN_DRAFT_DB", str(default_path)))
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
+    with closing(sqlite3.connect(path, timeout=5)) as db, db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS drafts ("
+            "owner TEXT, id TEXT, version TEXT, metadata TEXT, body TEXT, "
+            "PRIMARY KEY (owner, id))"
+        )
+        yield db
+
+
+def draft_request(user, method, draft_id, expected="", payload=None):
+    with draft_store() as db:
+        if not draft_id and method == "GET":
+            rows = db.execute("SELECT metadata FROM drafts WHERE owner=?", (user,))
+            return {"drafts": [json.loads(row[0]) for row in rows]}
+
+        if not re.fullmatch(r"[a-f0-9]{32}", draft_id):
+            raise BlogAdminError("草稿标识无效。", code="invalid_draft")
+        key = (user, draft_id)
+        if method == "GET":
+            row = db.execute(
+                "SELECT metadata, body FROM drafts WHERE owner=? AND id=?", key
+            ).fetchone()
+            if row is None:
+                raise BlogAdminError("草稿不存在或已发布。", HTTPStatus.NOT_FOUND, code="draft_missing")
+            return {**json.loads(row[0]), "content": row[1]}
+
+        # Compare and write under the same transaction, including first creation.
+        db.execute("BEGIN IMMEDIATE")
+        current = db.execute("SELECT version FROM drafts WHERE owner=? AND id=?", key).fetchone()
+        if not expected or expected != (current[0] if current else "new"):
+            raise BlogAdminError(
+                "草稿已在其他页面更新或删除，请先保留本地内容再刷新。",
+                HTTPStatus.CONFLICT, code="draft_conflict",
+            )
+        if method == "DELETE" and current:
+            db.execute("DELETE FROM drafts WHERE owner=? AND id=?", key)
+            return {"ok": True}
+        if method != "PUT" or payload is None:
+            raise BlogAdminError("无效的草稿操作。", code="invalid_draft")
+
+        # Partial drafts may not have a title, slug, body or category yet.
+        meta = {}
+        for field, limit in (("title", 200), ("slug", 160), ("date", 32),
+                             ("originalSlug", 160), ("baseVersion", 128)):
+            value = payload.get(field, "")
+            if not isinstance(value, str) or len(value) > limit:
+                raise BlogAdminError("草稿字段格式无效。", code="invalid_draft")
+            meta[field] = value
+        content = payload.get("content", "")
+        if not isinstance(content, str):
+            raise BlogAdminError("草稿内容无效。", code="invalid_draft")
+        for field in ("tags", "categories"):
+            meta[field] = normalize_string_list(payload.get(field), field, max_items=100)
+        version = secrets.token_hex(16)
+        meta.update(
+            draftId=draft_id, draft=True, draftVersion=version,
+            updatedAt=dt.datetime.now(dt.timezone.utc).isoformat(),
+            wordCount=article_word_count(content),
+        )
+        db.execute("INSERT OR REPLACE INTO drafts VALUES (?, ?, ?, ?, ?)",
+                   (*key, version, json.dumps(meta, ensure_ascii=False), content))
+        return {"draftVersion": version, "updatedAt": meta["updatedAt"]}
 
 
 def list_posts(root: Path) -> list[dict[str, Any]]:
@@ -3725,6 +3806,14 @@ class Handler(BaseHTTPRequestHandler):
                 client_ip=client_ip,
             )
             self.send_json(HTTPStatus.OK, payload)
+            return
+        if path == "/api/drafts" or path.startswith("/api/drafts/"):
+            draft_id = path.removeprefix("/api/drafts").removeprefix("/")
+            result = draft_request(
+                user, method, draft_id, self.headers.get("If-Match", ""),
+                self.read_json() if method == "PUT" else None,
+            )
+            self.send_json(HTTPStatus.OK, result)
             return
         if method == "GET" and path == "/api/posts":
             with publish_lock:
