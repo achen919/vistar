@@ -8,7 +8,7 @@ import {
   loadingState,
   today,
   unwrap,
-} from "../ui.js?v=20261221-admin-1";
+} from "../ui.js?v=20261221-admin-2";
 
 const ARTICLE_TEMPLATE_KEY = "vistar:article-template";
 
@@ -153,7 +153,7 @@ export async function renderArticles(context) {
           <details class="menu">
             <summary aria-label="${title} 的更多操作">${icon("more")}</summary>
             <div class="menu-items">
-              <a href="/admin/articles/edit/?slug=${slug}" data-route>${icon("edit", 16)}编辑</a>
+              <a href="/admin/articles/edit/?slug=${slug}" data-route data-start-edit>${icon("edit", 16)}编辑</a>
               ${post.draft ? "" : `<a href="/posts/${slug}/" target="_blank" rel="noopener noreferrer">${icon("external", 16)}查看原文</a>`}
               <button type="button" data-duplicate="${escapeHtml(post.slug)}">${icon("copy", 16)}复制为草稿</button>
               <button type="button" data-delete="${escapeHtml(post.slug)}">${icon("trash", 16)}${post.draftId ? "删除草稿" : "删除文章"}</button>

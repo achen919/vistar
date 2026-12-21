@@ -24,7 +24,19 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      - name: Identify article-only pushes
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             git diff --quiet --no-renames "$BEFORE" HEAD -- . ':(exclude,glob)content/posts/*.md'; then
+            echo "articles=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install admin Python dependencies
+        if: steps.changes.outputs.articles != 'true'
         run: |
           set -euo pipefail
 
@@ -36,6 +48,7 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/blog-admin-venv/bin" >> "$GITHUB_PATH"
 
       - name: Validate admin code before deployment
+        if: steps.changes.outputs.articles != 'true'
         run: |
           set -euo pipefail
 
@@ -91,10 +104,15 @@ jobs:
 
       - name: Install deployment tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y rsync sshpass
+          if ! command -v rsync >/dev/null || ! command -v sshpass >/dev/null; then
+            sudo apt-get install -y --no-install-recommends rsync sshpass || {
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends rsync sshpass
+            }
+          fi
 
       - name: Configure SSH host verification
+        id: ssh
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
@@ -107,6 +125,9 @@ jobs:
           install -d -m 700 "$HOME/.ssh"
           printf '%s\n' "$DEPLOY_HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
+          # Reuse the verified connection for the backup, rsync, build and probes.
+          printf '%s\n' 'Host *' '  ControlMaster auto' '  ControlPath ~/.ssh/%C' '  ControlPersist 90s' >> "$HOME/.ssh/config"
+          chmod 600 "$HOME/.ssh/config"
           ssh-keygen -F "$DEPLOY_HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
 
       - name: Sync source to server
@@ -757,6 +778,7 @@ jobs:
           '
 
           python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
           from html.parser import HTMLParser
           import re
           import urllib.parse
@@ -784,16 +806,12 @@ jobs:
           assert len(parser.entries) == 1, parser.entries
 
           seen = set()
-          pending = [urllib.parse.urljoin(index_url, parser.entries[0])]
+          pending = {urllib.parse.urljoin(index_url, parser.entries[0])}
           import_pattern = re.compile(
               r"""(?:from\s*|import\s*\()\s*["']([^"']+)["']"""
           )
 
-          while pending:
-              url = pending.pop()
-              if url in seen:
-                  continue
-              seen.add(url)
+          def check_module(url):
               parsed = urllib.parse.urlparse(url)
               assert parsed.netloc == "shcxyz.site", url
               assert parsed.path.startswith("/admin/"), url
@@ -808,8 +826,12 @@ jobs:
                   assert "max-age=31536000" in cache_control, (url, cache_control)
                   assert "immutable" in cache_control, (url, cache_control)
                   source = response.read().decode("utf-8")
-              for specifier in import_pattern.findall(source):
-                  pending.append(urllib.parse.urljoin(url, specifier))
+              return {urllib.parse.urljoin(url, specifier) for specifier in import_pattern.findall(source)}
+
+          with ThreadPoolExecutor(max_workers=5) as pool:
+              while pending:
+                  seen.update(pending)
+                  pending = set().union(*pool.map(check_module, pending)) - seen
 
           assert any(
               urllib.parse.urlparse(url).path == "/admin/admin.js"
@@ -883,6 +905,24 @@ jobs:
           set -e
 
           if [[ "$verification_status" -eq 0 ]]; then
+            $SSH_CMD "$REMOTE" python3 - "$REMOTE_PATH" "$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" <<'RECORD_RELEASE' || echo "::warning::Could not record publication status"
+          import hashlib, json, sys
+          from pathlib import Path
+
+          root, release = Path(sys.argv[1]).resolve(), sys.argv[2]
+          releases = root.parent / "blog-public-releases"
+          if (root / "public").resolve() != releases / release:
+              raise SystemExit("Public link changed before verification completed")
+          versions = {
+              p.stem: hashlib.sha256(p.read_text(encoding="utf-8").encode("utf-8")).hexdigest()[:24]
+              for p in (root / "content/posts").glob("*.md") if not p.is_symlink()
+          }
+          marker = releases / (".verified-" + release)
+          temp = marker.with_suffix(".tmp")
+          temp.write_text(json.dumps(versions), encoding="utf-8")
+          temp.chmod(0o644)
+          temp.replace(marker)
+          RECORD_RELEASE
             exit 0
           fi
 
@@ -1018,3 +1058,13 @@ jobs:
 
           echo "Production verification failed; restored the previous public release." >&2
           exit "$verification_status"
+
+      - name: Report unsuccessful deployment to the editor
+        if: failure() && steps.ssh.outcome == 'success'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
+        run: |
+          sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "touch /www/wwwroot/blog-public-releases/.failed-$GITHUB_SHA"

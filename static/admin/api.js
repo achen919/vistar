@@ -159,6 +159,10 @@ export const api = {
   publishStatus(signal) {
     return request("/publish/status", { signal });
   },
+  publicationResult({ slug, version, commit }, signal) {
+    const query = new URLSearchParams({ slug, version, commit });
+    return request("/publish/result?" + query, { signal });
+  },
   retryPublish(signal) {
     return request("/publish/retry", { method: "POST", body: {}, signal });
   },

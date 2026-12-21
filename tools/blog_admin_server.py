@@ -219,9 +219,12 @@ def git_env() -> dict[str, str]:
     proc_env = os.environ.copy()
     ssh_key = os.environ.get("BLOG_ADMIN_SSH_KEY")
     if ssh_key:
+        # Reuse the fetch connection for push in the service's private SSH directory.
+        socket = Path(ssh_key).parent / "git-%C"
         proc_env["GIT_SSH_COMMAND"] = (
             f"ssh -i {shlex.quote(ssh_key)} -o IdentitiesOnly=yes "
-            "-o StrictHostKeyChecking=yes"
+            "-o StrictHostKeyChecking=yes -o ControlMaster=auto -o ControlPersist=60s "
+            f"-o ControlPath={shlex.quote(str(socket))}"
         )
     return proc_env
 
@@ -1200,6 +1203,53 @@ def get_post(root: Path, slug: str) -> dict[str, Any]:
     return post_record(path, include_content=True)
 
 
+def submit_article(user: str, slug: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Keep a concurrent draft edit even if the older submission succeeds."""
+    working = payload.pop("workingCopy", None)
+    with publish_lock:
+        if working is not None:
+            if not isinstance(working, dict) or not re.fullmatch(
+                r"[a-f0-9]{32}", str(working.get("id", ""))
+            ):
+                raise BlogAdminError("草稿标识无效。", code="invalid_draft")
+            draft_id = str(working["id"])
+            expected = working.get("version")
+            current = draft_request(user, "GET", draft_id)
+            if current["draftVersion"] != expected or current["originalSlug"] != slug:
+                raise BlogAdminError(
+                    "草稿已更新，请核对后再发布。", HTTPStatus.CONFLICT, code="draft_conflict"
+                )
+        result = update_post(slug, payload) if slug else create_post(payload)
+        if working is not None:
+            try:
+                draft_request(user, "DELETE", draft_id, expected)
+            except (BlogAdminError, OSError, sqlite3.Error):
+                # The Git write succeeded. A cleanup failure must never invite a
+                # duplicate publish or remove a newer version of the draft.
+                result["draftRetained"] = True
+        return result
+
+
+def publication_result(slug: str, version: str, commit: str) -> dict[str, str]:
+    """Only confirm a rendered version in the currently verified release."""
+    slug = validate_slug(slug)
+    if not re.fullmatch(r"[0-9a-f]{24}", version) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise BlogAdminError("无效的发布版本。", code="invalid_release")
+    active = (REPO_ROOT / "public").resolve()
+    releases = REPO_ROOT.parent / "blog-public-releases"
+    if active.parent == releases and re.fullmatch(r"[0-9a-f]{40}-\d+-\d+", active.name):
+        try:
+            manifest = json.loads((releases / f".verified-{active.name}").read_text("utf-8"))
+        except FileNotFoundError:
+            manifest = {}
+        if manifest.get(slug) == version:
+            rendered = (active / "posts" / slug.lower() / "index.html").is_file()
+            return {"state": "live" if rendered else "not_rendered"}
+    if (releases / f".failed-{commit}").is_file():
+        return {"state": "failed"}
+    return {"state": "pending"}
+
+
 def category_usage(root: Path) -> dict[str, int]:
     usage: Counter[str] = Counter()
     for post in list_posts(root):
@@ -1278,7 +1328,8 @@ def prepare_site_build(root: Path) -> tuple[Path, Path | None]:
     )
     try:
         run(
-            ["hugo", "--gc", "--minify", "--destination", str(destination)],
+            ["hugo", "--gc" if target else "--renderToMemory", "--minify",
+             "--destination", str(destination)],
             root,
             timeout=300,
             public_message="Hugo 构建校验失败，请检查文章内容。",
@@ -1358,7 +1409,7 @@ def commit_changes(root: Path, message: str, paths: list[str]) -> str:
         public_message="无法提交内容修改。",
     )
     return run(
-        ["git", "rev-parse", "--short", "HEAD"],
+        ["git", "rev-parse", "HEAD"],
         root,
         proc_env=proc_env,
         public_message="无法读取提交版本。",
@@ -1423,7 +1474,7 @@ def create_post(payload: dict[str, Any]) -> dict[str, Any]:
                 HTTPStatus.CONFLICT,
                 code="slug_conflict",
             )
-        snapshot = ContentSnapshot(root, ["content/posts"])
+        snapshot = ContentSnapshot(root, [str(path.relative_to(root.resolve()))])
         try:
             write_post(root, slug, markdown, overwrite=False)
             commit = finish_content_change(
@@ -1467,7 +1518,9 @@ def update_post(slug: str, payload: dict[str, Any]) -> dict[str, Any]:
         validate_selected_categories(root, fields["categories"])
         raw = current_path.read_text(encoding="utf-8")
         title, markdown = post_markdown(payload, raw)
-        snapshot = ContentSnapshot(root, ["content/posts"])
+        snapshot = ContentSnapshot(root, [
+            str(path.relative_to(root.resolve())) for path in {current_path, new_path}
+        ])
         try:
             atomic_write_text(new_path, markdown)
             if new_path != current_path:
@@ -3653,6 +3706,15 @@ class Handler(BaseHTTPRequestHandler):
                 headers={"Set-Cookie": clear_session_cookie()},
             )
             return
+        if method == "GET" and path == "/api/publish/result":
+            query = parse_qs(parsed.query)
+            result = publication_result(
+                query.get("slug", [""])[0],
+                query.get("version", [""])[0],
+                query.get("commit", [""])[0],
+            )
+            self.send_json(HTTPStatus.OK, result)
+            return
         if method == "GET" and path == "/api/publish/status":
             with publish_lock:
                 payload = pending_publish_status(root_for_read())
@@ -3827,7 +3889,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, payload)
             return
         if method == "POST" and path == "/api/posts":
-            payload = create_post(self.read_json())
+            payload = submit_article(user, "", self.read_json())
             audit_event(
                 "post.create",
                 user=user,
@@ -3837,7 +3899,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.CREATED, payload)
             return
         if method == "PUT" and slug:
-            payload = update_post(slug, self.read_json())
+            payload = submit_article(user, slug, self.read_json())
             audit_event(
                 "post.update",
                 user=user,

@@ -70,7 +70,10 @@ The dashboard at `/admin/` shows today’s traffic, a seven-day PV/UV trend,
 recent articles and shortcuts to drafts and writing. The top navigation links
 to `/admin/analytics/` for full statistics and `/admin/articles/` for the
 searchable article list. Sort and filter by publication status or category.
-Click an article to edit it, or use its menu to view, duplicate or delete it.
+Existing articles and drafts open in read-only mode. Select Edit in the reader
+or article menu to enable writing. To copy formatting and paragraph alignment,
+place the cursor in the source text, click the format painter, then select
+the target text. Escape cancels the operation.
 
 - `/admin/articles/new/` opens the Markdown editor in writing mode. Press Enter
   in the title to start writing. Expand the publication settings for categories,
@@ -90,6 +93,10 @@ file (default `/var/lib/blog-admin/drafts.sqlite3`, override with
 `BLOG_ADMIN_DRAFT_DB`). Back up this database separately from the repository.
 Publishing validates Hugo and pushes the article before the working copy is
 removed. Explicitly taking a post offline still requires confirmation.
+The reader opens after submission. The console checks the active release
+against the version recorded after production verification and confirms that
+the article page exists. It reports deployment failures separately. If it
+cannot confirm the outcome within five minutes, check the deployment run.
 
 The editor keeps Markdown text and stores additional formatting using the
 `fmt` and `align` Hugo shortcodes. Their styles are shared with the admin

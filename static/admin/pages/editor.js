@@ -1,4 +1,4 @@
-import { createWriter, formattingToolbar, renderFormatted, alignedLine } from "../format.js?v=20261221-admin-1";
+import { createWriter, formattingToolbar, renderFormatted, alignedLine } from "../format.js?v=20261221-admin-2";
 import {
   errorState,
   escapeHtml,
@@ -8,11 +8,34 @@ import {
   slugify,
   today,
   unwrap,
-} from "../ui.js?v=20261221-admin-1";
+} from "../ui.js?v=20261221-admin-2";
 
 const ARTICLE_TEMPLATE_KEY = "vistar:article-template";
 const LOCAL_DRAFT_PREFIX = "vistar:local-draft:";
 const LOCAL_DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function showReader({ container, setTitle, navigate }, post) {
+  const title = post.title || (post.draft ? "未命名草稿" : post.slug);
+  setTitle(title);
+  container.innerHTML = `
+    <section class="editor-page">
+      <div class="editor-commandbar">
+        <div class="editor-commandbar-status">
+          <a href="/admin/articles/" class="back-link" data-route>${icon("arrowLeft", 17)}文章列表</a>
+          <span class="save-state">${post.draft ? "草稿" : "文章"} · 只读</span>
+        </div>
+        <button type="button" class="button button-primary" data-edit-article>${icon("edit", 16)}编辑</button>
+      </div>
+      <article class="article-reader">
+        <h1>${escapeHtml(title)}</h1>
+        <p class="text-muted">${escapeHtml([post.date, ...post.categories, ...post.tags.map(t => "#" + t)].filter(Boolean).join(" · "))}</p>
+        <div class="markdown-preview">${post.content ? renderMarkdown(post.content) : "暂无正文"}</div>
+      </article>
+    </section>`;
+  container.querySelector("[data-edit-article]").addEventListener("click", () => {
+    navigate(window.location.href, { replace: true, startEditing: true });
+  });
+}
 
 export async function renderEditor(context) {
   const {
@@ -67,6 +90,12 @@ export async function renderEditor(context) {
   }
 
   try {
+    // Never mount a writer, keyboard shortcuts or autosave while reading.
+    if (editing && !context.startEditing) {
+      const result = context.savedArticle || await api.post(routeSlug, signal);
+      if (!signal.aborted) showReader(context, result.post || result);
+      return;
+    }
     const [categoryPayload, postPayload] = await Promise.all([
       api.categories(signal),
       editing ? api.post(originalSlug, signal) : Promise.resolve(null),
@@ -516,6 +545,7 @@ export async function renderEditor(context) {
     if (!workspace || !["write", "split", "preview"].includes(view)) return;
     workspace.dataset.editorView = view;
     toolbar.hidden = view === "preview";
+    if (toolbar.hidden) writer.cancelPaint();
     updatePreview();
     viewButtons.forEach((button) => {
       const active = button.dataset.editorView === view;
@@ -796,6 +826,8 @@ export async function renderEditor(context) {
     const payload = collectPost();
     payload.draft = asDraft;
     if (!validate(payload)) {
+      const reason = form.querySelector(".field-error:not(.is-hidden)")?.textContent;
+      toast((asDraft ? "下线失败，" : "发布失败，") + (reason || "请检查文章信息。"), "error");
       const invalid = form.querySelector(".input-error, .field-error:not(.is-hidden)");
       invalid?.scrollIntoView({ block: "center" });
       const target = invalid?.matches("input, textarea") ? invalid : form.querySelector('[name="categories"]');
@@ -810,20 +842,13 @@ export async function renderEditor(context) {
       if (draftRequest) await draftRequest;
       if (signal.aborted) return;
       if (draftVersion !== "new") {
-        const remote = await api.post("~" + draftId, signal);
-        if (remote.draftVersion !== draftVersion) throw new Error("草稿已在其他页面更新，请先核对内容。");
+        payload.workingCopy = { id: draftId, version: draftVersion };
       }
       const previousLocalBackupKey = localBackupKey;
       const { savedPost, version: savedVersion, pending } = await submitPost(payload);
-      if (draftVersion !== "new") {
-        try {
-          await api.deleteDraft(draftId, draftVersion, signal);
-        } catch (error) {
-          if (signal.aborted) return;
-          toast("文章已提交，私有草稿仍保留，请在草稿列表核对。", "error");
-        }
-        draftVersion = "new";
-        draftId = crypto.randomUUID().replaceAll("-", "");
+      if (signal.aborted) return;
+      if (savedPost.draftRetained) {
+        toast("草稿在提交期间发生变化或未能清理，已保留供核对。", "error", 0);
       }
       version = savedVersion ?? savedPost.version ?? version;
       originalSlug = savedPost.slug || payload.slug;
@@ -838,19 +863,18 @@ export async function renderEditor(context) {
       duplicatedTemplate = null;
       hideLocalDraftNotice();
       setLeaveGuard(null);
-      form.querySelector('[data-save="publish"]').textContent = asDraft ? "发布文章" : "保存并发布";
-      if (pending) toast("文章已保存到服务器，请重试推送。", "error");
-      else toast(asDraft ? "草稿已保存。" : "文章已提交发布。");
-      refreshPublishStatus?.();
-
-      const nextUrl = `/admin/articles/edit/?slug=${encodeURIComponent(originalSlug)}`;
-      if (asDraft || !editing || window.location.search !== `?slug=${encodeURIComponent(originalSlug)}`) {
-        await navigate(nextUrl, { replace: true, force: true });
+      if (pending) {
+        toast("发布未完成，文章已保存在服务器。请点「重试推送」。", "error", 0);
+        refreshPublishStatus?.();
+      } else if (asDraft) {
+        toast("已保存为草稿，下线请求已提交。");
+      } else if (savedPost.commit === "no-change") {
+        toast("保存成功，内容没有变化，无需重新发布。");
       } else {
-        saveState.textContent = "已保存";
-        saveState.classList.remove("dirty");
-        setTitle("编辑文章");
+        context.watchPublication(savedPost);
       }
+      const nextUrl = `/admin/articles/edit/?slug=${encodeURIComponent(originalSlug)}`;
+      await navigate(nextUrl, { replace: true, force: true, savedArticle: savedPost });
     } catch (error) {
       if (error.name === "AbortError") return;
       if (error.payload?.code === "slug_conflict") {
@@ -863,7 +887,7 @@ export async function renderEditor(context) {
       if (error.payload?.code === "publish_pending") refreshPublishStatus?.();
       alertBox.textContent = message;
       alertBox.classList.remove("is-hidden");
-      toast(message, "error");
+      toast((asDraft ? "下线失败，" : "发布失败，") + message, "error", 10000);
       syncDirtyState();
     } finally {
       setSavingState(false, asDraft);

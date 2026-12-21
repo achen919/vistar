@@ -7,7 +7,7 @@ import {
   loadingState,
   renderTrendChart,
   unwrap,
-} from "../ui.js?v=20261221-admin-1";
+} from "../ui.js?v=20261221-admin-2";
 
 export async function renderDashboard({ api, container, signal }) {
   container.innerHTML = `

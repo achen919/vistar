@@ -1106,6 +1106,23 @@ select:focus {
 
 /* Editor */
 
+.article-reader {
+  width: min(100%, 780px);
+  margin: 42px auto;
+  overflow-wrap: anywhere;
+}
+
+.article-reader > h1 {
+  font-size: clamp(26px, 4vw, 36px);
+  line-height: 1.4;
+  margin: 0 0 12px;
+}
+
+.article-reader > .text-muted {
+  font-size: 14px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
 
 .editor-commandbar {
   justify-content: space-between;
@@ -1372,6 +1389,16 @@ select:focus {
 
 .format-tools button:hover {
   background: var(--surface-hover);
+}
+
+.painter-hint {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: #08644c;
+}
+
+.writer-host.painting .ProseMirror {
+  cursor: crosshair;
 }
 
 .editor-area textarea[hidden] {
@@ -2107,6 +2134,14 @@ select:focus {
 
 .toast-error .toast-indicator {
   background: var(--danger);
+}
+
+.toast-progress .toast-indicator {
+  background: var(--warning);
+}
+
+.toast span {
+  overflow-wrap: anywhere;
 }
 
 .toast button {

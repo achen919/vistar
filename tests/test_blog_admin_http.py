@@ -322,6 +322,75 @@ class BlogAdminHTTPTests(unittest.TestCase):
         self.assertEqual(self.request("GET", path, headers=headers)[0], 404)
         self.assertEqual(self.request("PUT", path, payload=body, headers=headers)[0], 409)
 
+    def test_publish_checks_and_cleans_only_the_submitted_draft(self):
+        headers = self.authenticated_headers()
+        key = "b" * 32
+        draft = admin.draft_request(self.username, "PUT", key, "new", {"content": "first"})
+        version = draft["draftVersion"]
+        body = {"slug": "post", "workingCopy": {"id": key, "version": "old"}}
+        with patch.object(admin, "create_post", return_value={"slug": "post"}) as publish:
+            status, _, result = self.request("POST", "/api/posts", headers=headers, payload=body)
+            self.assertEqual((status, result["code"]), (409, "draft_conflict"))
+            publish.assert_not_called()
+            body["workingCopy"]["version"] = version
+            status, _, _ = self.request("POST", "/api/posts", headers=headers, payload=body)
+            self.assertEqual(status, 201)
+            publish.assert_called_once_with({"slug": "post"})
+        self.assertEqual(self.request("GET", "/api/drafts/" + key, headers=headers)[0], 404)
+
+    def test_concurrent_draft_is_preserved_during_publish(self):
+        headers = self.authenticated_headers()
+        key = "c" * 32
+        draft = admin.draft_request(self.username, "PUT", key, "new", {"originalSlug": "post"})
+        version = draft["draftVersion"]
+
+        def concurrent_update(slug, payload):
+            admin.draft_request(self.username, "PUT", key, version, {"content": "newer"})
+            return {"slug": slug}
+
+        with patch.object(admin, "update_post", side_effect=concurrent_update):
+            status, _, result = self.request(
+                "PUT", "/api/posts/post", headers=headers,
+                payload={"workingCopy": {"id": key, "version": version}},
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(result["draftRetained"])
+        self.assertEqual(admin.draft_request(self.username, "GET", key)["content"], "newer")
+        admin.draft_request(self.username, "DELETE", key,
+                            admin.draft_request(self.username, "GET", key)["draftVersion"])
+
+    def test_only_verified_live_article_version_reports_success(self):
+        headers = self.authenticated_headers()
+        commit = "a" * 40
+        version = "c" * 24
+        path = f"/api/publish/result?slug=test&version={version}&commit={commit}"
+        self.assertEqual(self.request("GET", path)[0], 401)
+        self.assertEqual(self.request("GET", path + "x", headers=headers)[0], 400)
+
+        def state():
+            return self.request("GET", path, headers=headers)[2]["state"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "blog"
+            root.mkdir()
+            releases = root.parent / "blog-public-releases"
+            active = releases / (commit + "-12-1")
+            active.mkdir(parents=True)
+            (root / "public").symlink_to(active)
+            marker = releases / (".verified-" + active.name)
+            with patch.object(admin, "REPO_ROOT", root):
+                self.assertEqual(state(), "pending")
+                marker.write_text(json.dumps({"test": "another"}))
+                self.assertEqual(state(), "pending")
+                marker.write_text(json.dumps({"test": version}))
+                self.assertEqual(state(), "not_rendered")
+                (active / "posts/test").mkdir(parents=True)
+                (active / "posts/test/index.html").touch()
+                self.assertEqual(state(), "live")
+                (root / "public").unlink()
+                (releases / (".failed-" + commit)).touch()
+                self.assertEqual(state(), "failed")
+
     def test_todo_crud_stats_and_not_found_http_contract(self):
         headers = self.authenticated_headers()
         status, _, created = self.request(

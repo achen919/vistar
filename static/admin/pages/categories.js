@@ -5,7 +5,7 @@ import {
   formatNumber,
   icon,
   loadingState,
-} from "../ui.js?v=20261221-admin-1";
+} from "../ui.js?v=20261221-admin-2";
 
 export async function renderCategories(context) {
   const { api, container, signal, confirm, toast, setLeaveGuard } = context;

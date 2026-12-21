@@ -3,57 +3,59 @@ import {
   ApiError,
   clearCsrfToken,
   setUnauthorizedHandler,
-} from "./api.js?v=20261221-admin-1";
-import { escapeHtml, icon } from "./ui.js?v=20261221-admin-1";
+} from "./api.js?v=20261221-admin-2";
+import { escapeHtml, icon } from "./ui.js?v=20261221-admin-2";
 
-const ASSET_VERSION = "20261221-admin-1";
+const ASSET_VERSION = "20261221-admin-2";
 const ASSET_VERSION_TIMEOUT_MS = 10_000;
 const ASSET_VERSION_CACHE_MS = 5 * 60 * 1000;
 const app = document.querySelector("#app");
 const confirmDialog = document.querySelector("#globalConfirmDialog");
 const toastRegion = document.querySelector("#toastRegion");
+const publications = new Map();
+const publicationKey = "vistar:publishing";
 
 const routes = [
   {
     match: /^\/admin\/?$/,
     section: "dashboard",
     title: "仪表盘",
-    load: () => import("./pages/dashboard.js?v=20261221-admin-1")
+    load: () => import("./pages/dashboard.js?v=20261221-admin-2")
       .then((module) => module.renderDashboard),
   },
   {
     match: /^\/admin\/articles\/?$/,
     section: "articles",
     title: "文章管理",
-    load: () => import("./pages/articles.js?v=20261221-admin-1")
+    load: () => import("./pages/articles.js?v=20261221-admin-2")
       .then((module) => module.renderArticles),
   },
   {
     match: /^\/admin\/articles\/new\/?$/,
     section: "editor",
     title: "新建文章",
-    load: () => import("./pages/editor.js?v=20261221-admin-1")
+    load: () => import("./pages/editor.js?v=20261221-admin-2")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/articles\/edit\/?$/,
     section: "editor",
-    title: "编辑文章",
-    load: () => import("./pages/editor.js?v=20261221-admin-1")
+    title: "查看文章",
+    load: () => import("./pages/editor.js?v=20261221-admin-2")
       .then((module) => module.renderEditor),
   },
   {
     match: /^\/admin\/categories\/?$/,
     section: "categories",
     title: "分类管理",
-    load: () => import("./pages/categories.js?v=20261221-admin-1")
+    load: () => import("./pages/categories.js?v=20261221-admin-2")
       .then((module) => module.renderCategories),
   },
   {
     match: /^\/admin\/analytics\/?$/,
     section: "analytics",
     title: "数据统计",
-    load: () => import("./pages/analytics.js?v=20261221-admin-1")
+    load: () => import("./pages/analytics.js?v=20261221-admin-2")
       .then((module) => module.renderAnalytics),
   },
 ];
@@ -88,6 +90,10 @@ function authenticated(payload) {
 }
 
 function renderLogin(message = "") {
+  for (const job of publications.values()) window.clearTimeout(job.timer);
+  publications.clear();
+  toastRegion.replaceChildren();
+  try { sessionStorage.removeItem(publicationKey); } catch {}
   pageController?.abort();
   pageController = null;
   pageCleanup?.();
@@ -212,6 +218,10 @@ function renderShell() {
   app.removeEventListener("click", handleShellClick);
   app.addEventListener("click", handleShellClick);
   refreshGlobalPublishStatus();
+  try {
+    const jobs = JSON.parse(sessionStorage.getItem(publicationKey) || "[]");
+    for (const job of jobs) watchPublication(job, job.started);
+  } catch {}
   markBootComplete();
 }
 
@@ -389,6 +399,44 @@ function loadCommandPosts() {
   return commandLoadPromise;
 }
 
+function rememberPublications() {
+  try {
+    sessionStorage.setItem(publicationKey, JSON.stringify([...publications.values()].map(job => job.article)));
+  } catch {} // In-memory checks still work when storage is disabled.
+}
+
+function watchPublication({ slug, version, commit, title }, started = Date.now()) {
+  const previous = publications.get(slug);
+  window.clearTimeout(previous?.timer);
+  previous?.notice.remove();
+  const article = { slug, version, commit, title, started };
+  const notice = toast(`《${title}》已保存，正在上线…`, "progress", 0);
+  const job = { article, notice };
+  publications.set(slug, job);
+  rememberPublications();
+  async function check() {
+    let state;
+    try {
+      ({ state } = await api.publicationResult(article, AbortSignal.timeout(8000)));
+    } catch {
+      // A deployment can briefly restart the API. Retry until the deadline.
+    }
+    if (publications.get(slug) !== job) return;
+    if ((!state || state === "pending") && Date.now() - started < 300000) {
+      job.timer = window.setTimeout(check, 4000);
+      return;
+    }
+    notice.remove();
+    publications.delete(slug);
+    rememberPublications();
+    if (state === "live") toast(`发布成功，《${title}》已上线。`, "success", 10000);
+    else if (state === "failed") toast(`《${title}》已保存，但部署失败。请检查部署记录。`, "error", 0);
+    else if (state === "not_rendered") toast(`《${title}》已保存，但未生成公开页面。请检查发布日期和网址。`, "error", 0);
+    else toast(`《${title}》已保存，暂时无法确认上线结果。请查看博客或部署记录。`, "error", 0);
+  }
+  job.timer = window.setTimeout(check, 3000);
+}
+
 async function refreshGlobalPublishStatus({ retry = false } = {}) {
   const target = app.querySelector("[data-publish-status]");
   if (!target) return;
@@ -432,7 +480,9 @@ async function handleShellClick(event) {
   if (routeLink) {
     event.preventDefault();
     closeCommandPalette();
-    await navigate(`${routeLink.pathname}${routeLink.search}`);
+    await navigate(`${routeLink.pathname}${routeLink.search}`, {
+      startEditing: routeLink.hasAttribute("data-start-edit"),
+    });
     return;
   }
   if (event.target.closest("[data-logout]")) {
@@ -543,7 +593,7 @@ function updateNavigation(route) {
   });
 }
 
-async function renderRoute(preparedRoute = null) {
+async function renderRoute(preparedRoute = null, options = {}) {
   const route = routeFor(window.location.pathname);
   const content = app.querySelector("#pageContent");
   if (!content) return;
@@ -580,11 +630,14 @@ async function renderRoute(preparedRoute = null) {
   const context = {
     api,
     container: content,
+    startEditing: options.startEditing,
+    savedArticle: options.savedArticle,
     signal: controller.signal,
     navigate,
     toast,
     confirm: confirmAction,
     refreshPublishStatus: refreshGlobalPublishStatus,
+    watchPublication,
     replaceEditorUrl(url) {
       if (controller.signal.aborted) return;
       currentLocation = url;
@@ -651,10 +704,10 @@ async function navigate(target, options = {}) {
   if (!options.force && !(await canLeave())) return;
   if (options.replace) history.replaceState({}, "", `${url.pathname}${url.search}`);
   else history.pushState({}, "", `${url.pathname}${url.search}`);
-  await renderRoute();
+  await renderRoute(null, options);
 }
 
-function toast(message, type = "success") {
+function toast(message, type = "success", duration = type === "error" ? 7000 : 4000) {
   const item = document.createElement("div");
   item.className = `toast toast-${type}`;
   item.setAttribute("role", type === "error" ? "alert" : "status");
@@ -665,10 +718,11 @@ function toast(message, type = "success") {
   `;
   item.querySelector("button").addEventListener("click", () => item.remove());
   toastRegion.append(item);
-  window.setTimeout(() => {
+  if (duration) window.setTimeout(() => {
     item.classList.add("toast-out");
     window.setTimeout(() => item.remove(), 220);
-  }, type === "error" ? 7000 : 4000);
+  }, duration);
+  return item;
 }
 
 function confirmAction(options = {}) {

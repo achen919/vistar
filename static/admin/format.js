@@ -1,7 +1,7 @@
 import {
   Schema, EditorState, EditorView, Fragment, Slice, baseKeymap, keymap, history,
   splitBlockKeepMarks, toggleMark, undo, redo,
-} from "./writer.js?v=20261221-admin-1";
+} from "./writer.js?v=20261221-admin-2";
 
 const sizes = [14, 16, 18, 20, 24, 28, 32];
 const colors = { red: "红色", orange: "橙色", green: "绿色", blue: "蓝色", purple: "紫色", gray: "灰色" };
@@ -32,7 +32,13 @@ export const formattingToolbar = `
     ${alignmentButton("left", "左对齐", 1)}
     ${alignmentButton("center", "居中对齐", 4)}
     ${alignmentButton("right", "右对齐", 7)}
+    <button type="button" data-painter aria-pressed="false" title="格式刷" aria-label="格式刷">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="3" width="16" height="7" rx="2"/><path d="M18 6.5h3v6L11 15v2"/><rect x="9" y="17" width="4" height="5" rx="1"/>
+      </svg>
+    </button>
     <button type="button" data-clear-format title="清除格式" aria-label="清除格式">Tₓ</button>
+    <span class="painter-hint" role="status" hidden>选中目标文字套用格式，按 Esc 或再点格式刷取消</span>
   </div>`;
 
 // Keep Markdown as plain text and model only the additional formatting.
@@ -116,6 +122,15 @@ export function alignedLine(line) {
 }
 
 export function createWriter(host, toolbar, input) {
+  const brush = toolbar.querySelector("[data-painter]");
+  const hint = toolbar.querySelector(".painter-hint");
+  let paint = null;
+  function setPaint(value) {
+    paint = value;
+    brush.setAttribute("aria-pressed", String(!!value));
+    host.classList.toggle("painting", !!value);
+    hint.hidden = !value;
+  }
   const plugins = [history(), keymap({
     "Mod-b": toggleMark(schema.marks.bold),
     "Mod-i": toggleMark(schema.marks.italic),
@@ -137,6 +152,7 @@ export function createWriter(host, toolbar, input) {
       return true;
     },
     dispatchTransaction(tr) {
+      if (paint && tr.docChanged) setPaint(null);
       view.updateState(view.state.apply(tr));
       syncToolbar();
       if (tr.docChanged) {
@@ -144,6 +160,35 @@ export function createWriter(host, toolbar, input) {
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
     },
+  });
+
+  // Wait for the editor to receive the final DOM selection after dragging.
+  function finishPaint() {
+    const source = paint;
+    if (!source) return;
+    window.requestAnimationFrame(() => {
+      if (source !== paint || view.isDestroyed) return;
+      const { selection, tr, doc } = view.state;
+      if (selection.empty || selection.eq(source.selection)) return;
+      const { from, to } = selection;
+      tr.removeMark(from, to);
+      for (const mark of source.marks) tr.addMark(from, to, mark);
+      doc.nodesBetween(from, to, (node, pos) => {
+        if (node.isTextblock && node.attrs.align !== source.align) {
+          tr.setNodeMarkup(pos, null, { align: source.align });
+        }
+      });
+      setPaint(null);
+      view.dispatch(tr);
+    });
+  }
+  host.addEventListener("pointerup", finishPaint);
+  host.addEventListener("keyup", finishPaint);
+  host.addEventListener("keydown", event => {
+    if (paint && event.key === "Escape") {
+      event.preventDefault();
+      setPaint(null);
+    }
   });
 
   function insertText(text) {
@@ -180,6 +225,18 @@ export function createWriter(host, toolbar, input) {
     if (!button) return;
     const { state, dispatch } = view;
     const { from, to, empty } = state.selection;
+    if (button === brush) {
+      const { selection, doc, storedMarks } = state;
+      const start = selection.$from.depth ? selection.$from : doc.resolve(1);
+      setPaint(paint ? null : {
+        marks: empty ? storedMarks || start.marks() : start.nodeAfter?.marks || [],
+        align: start.parent.attrs.align,
+        selection,
+      });
+      view.focus();
+      return;
+    }
+    setPaint(null);
     if (button.dataset.mark) {
       toggleMark(schema.marks[button.dataset.mark])(state, dispatch);
     } else {
@@ -198,6 +255,7 @@ export function createWriter(host, toolbar, input) {
     view.focus();
   });
   toolbar.addEventListener("change", event => {
+    setPaint(null);
     const select = event.target;
     const { tr, selection } = view.state;
     const type = schema.marks[select.dataset.mark];
@@ -217,7 +275,8 @@ export function createWriter(host, toolbar, input) {
     focus: () => view.focus(),
     count: () => view.state.doc.textContent.replace(/\s/g, "").length,
     destroy: () => view.destroy(),
-    reset() { view.updateState(stateFrom(input.value)); syncToolbar(); },
+    cancelPaint() { setPaint(null); },
+    reset() { setPaint(null); view.updateState(stateFrom(input.value)); syncToolbar(); },
     insertImage(markdown) {
       const { $from, $to } = view.state.selection;
       insertText(($from.parentOffset ? "\n\n" : "") + markdown + ($to.parentOffset < $to.parent.content.size ? "\n\n" : ""));
