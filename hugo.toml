@@ -110,6 +110,11 @@ theme = 'PaperMod'
   name = "游记-乌兹别克斯坦"
   description = ""
 
+[[params.blogCategories]]
+  id = "cat-93473d7e62eb2781"
+  name = "技术-机器学习"
+  description = "LLM时代前的一些技术"
+
 [[params.socialIcons]]
   name = 'github'
   url = 'https://github.com/'
