@@ -97,8 +97,8 @@ theme = 'PaperMod'
 
 [[params.blogCategories]]
   id = "cat-e36dd32e311aa56d"
-  name = "阅读-经营未来"
-  description = "李明博自传"
+  name = "阅读"
+  description = "一些最近读书的随笔"
 
 [[params.blogCategories]]
   id = "cat-69ff5e06f88aef16"
