@@ -76,6 +76,11 @@ theme = 'PaperMod'
   description = ""
 
 [[params.blogCategories]]
+  id = "cat-93473d7e62eb2781"
+  name = "技术-机器学习"
+  description = "LLM时代前的一些技术"
+
+[[params.blogCategories]]
   id = "cat-8ce606917c621a67"
   name = "随笔-如何搞钱"
   description = "关于商业、收入、机会和实践路径的思考。"
@@ -109,11 +114,6 @@ theme = 'PaperMod'
   id = "cat-0cd9c858a796ae08"
   name = "游记-乌兹别克斯坦"
   description = ""
-
-[[params.blogCategories]]
-  id = "cat-93473d7e62eb2781"
-  name = "技术-机器学习"
-  description = "LLM时代前的一些技术"
 
 [[params.socialIcons]]
   name = 'github'
